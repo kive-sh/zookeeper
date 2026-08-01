@@ -1,0 +1,160 @@
+{{ $hosts := query "up{kive_job=\"[[job_name]]\"}" }}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>[[job_name]] performance</title>
+    <script>const PATH_PREFIX = "{{ pathPrefix }}";</script>
+    <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+    {{template "workers_base_css" .}}
+    {{template "dashboard_nav_css" .}}
+    {{template "dashboard_chart_page_css" .}}
+</head>
+<body>
+{{template "zookeeper_dashboard_nav" .}}
+<div class="detail-dash">
+    <div class="page-header">
+        <h1>[[job_name]] performance</h1>
+        {{template "workers_theme_toggle" .}}
+    </div>
+    <p class="subtitle" id="pageSubtitle"><span class="live-dot"></span>Request latency, persistence, connections, and JVM behavior · live</p>
+
+    <div class="filter-bar">
+        <label>Node
+            <select id="nodeSelect">
+                {{ range $h := $hosts }}
+                {{ $instance := label "instance" $h }}
+                {{ $hostip := stripPort $instance }}
+                <option value="{{ $hostip }}" data-instance="{{ $instance }}">{{ $hostip }}</option>
+                {{ end }}
+            </select>
+        </label>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card"><span class="stat-label">Role</span><span class="stat-value" id="statRole">—</span></div>
+        <div class="stat-card"><span class="stat-label">Avg latency</span><span class="stat-value" id="statLatency">—</span></div>
+        <div class="stat-card"><span class="stat-label">Connections</span><span class="stat-value" id="statConnections">—</span></div>
+        <div class="stat-card"><span class="stat-label">JVM heap</span><span class="stat-value" id="statHeap">—</span></div>
+        <div class="stat-card"><span class="stat-label">Znodes</span><span class="stat-value" id="statZnodes">—</span></div>
+        <div class="stat-card"><span class="stat-label">Watches</span><span class="stat-value" id="statWatches">—</span></div>
+    </div>
+
+    {{template "dashboard_time_controls" .}}
+
+    <div class="chart-grid">
+        <section class="chart-section">
+            <div class="chart-panel chart-panel--2col">
+                <div class="chart-slot"><header class="chart-section-header"><h2>Request latency</h2></header><div class="chart-box" id="latencyGraph"></div></div>
+                <div class="chart-slot"><header class="chart-section-header"><h2>Fsync &amp; snapshot time rate</h2></header><div class="chart-box" id="ioGraph"></div></div>
+            </div>
+        </section>
+        <section class="chart-section">
+            <div class="chart-panel chart-panel--2col">
+                <div class="chart-slot"><header class="chart-section-header"><h2>Connections &amp; open FDs</h2></header><div class="chart-box" id="connGraph"></div></div>
+                <div class="chart-slot"><header class="chart-section-header"><h2>JVM heap</h2></header><div class="chart-box" id="heapGraph"></div></div>
+            </div>
+        </section>
+        <section class="chart-section">
+            <div class="chart-panel chart-panel--2col">
+                <div class="chart-slot"><header class="chart-section-header"><h2>Znodes &amp; watches</h2></header><div class="chart-box" id="dataGraph"></div></div>
+                <div class="chart-slot"><header class="chart-section-header"><h2>Data size</h2></header><div class="chart-box" id="sizeGraph"></div></div>
+            </div>
+        </section>
+    </div>
+</div>
+
+{{template "workers_api_js" .}}
+{{template "workers_live_js" .}}
+{{template "workers_charts_js" .}}
+{{template "dashboard_page_js" .}}
+<script>
+(() => {
+    const { KiveProm: api, KiveLive: live, KiveColors: C } = window;
+    const job = "[[job_name]]";
+    const select = document.getElementById("nodeSelect");
+    if (!select.options.length) {
+        document.querySelector(".detail-dash").innerHTML =
+            `<div class="empty-state">No ZooKeeper nodes found. Open the <a href="ensemble.html">ensemble</a> page.</div>`;
+        return;
+    }
+    const params = new URLSearchParams(location.search);
+    if (params.get("host") && [...select.options].some(option => option.value === params.get("host"))) {
+        select.value = params.get("host");
+    }
+    let host = select.value;
+    const sel = () => `instance=~"${api.escInstance(host)}:.*",kive_job="${job}"`;
+    const kind = (expr, name) => `label_replace(${expr}, "kind", "${name}", "", "")`;
+    const formatLatency = (v) => {
+        if (!isFinite(v)) return "—";
+        if (v < 1) return "<1 ms";
+        if (v >= 1000) return `${(v / 1000).toFixed(2)} s`;
+        return `${v.toFixed(v >= 100 ? 0 : 1)} ms`;
+    };
+    const formatLatencyAxis = (v) => !isFinite(v) || v <= 0 ? "0" : (v >= 1000 ? `${(v / 1000).toFixed(1)}s` : String(Math.round(v)));
+    const formatCount = (v) => {
+        if (!isFinite(v)) return "—";
+        if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
+        if (v >= 1e3) return `${(v / 1e3).toFixed(1)}k`;
+        return String(Math.round(v));
+    };
+    const formatRate = (v) => !isFinite(v) ? "—" : (v < 0.01 ? (v === 0 ? "0" : v.toFixed(3)) : v.toFixed(2));
+    const formatMB = (v) => !isFinite(v) ? "—" : (v >= 1024 ? `${(v / 1024).toFixed(2)} GB` : `${v.toFixed(1)} MB`);
+    const colors = {
+        light: { latency: "#2563EB", fsync: "#F59E0B", snapshot: "#7C3AED", connections: "#059669", open_fds: "#0EA5E9", heap: "#E11D48", znodes: "#4F46E5", watches: "#F59E0B", data_mb: "#059669" },
+        dark: { latency: "#60A5FA", fsync: "#FBBF24", snapshot: "#A78BFA", connections: "#34D399", open_fds: "#38BDF8", heap: "#FB7185", znodes: "#818CF8", watches: "#FBBF24", data_mb: "#34D399" }
+    };
+    const chart = (id, expr, keys, yFormat, yAxisFormat) => ({
+        id,
+        container: document.getElementById(id),
+        labelKey: "kind",
+        expr,
+        plotOptions: { plotType: "line", keys, dataKeys: keys, colors: () => C.pick(colors), yFormat, yAxisFormat, marginLeft: 52 }
+    });
+    const buildCharts = () => {
+        const s = sel();
+        return [
+            chart("latencyGraph", () => kind(`zookeeper_avg_latency{${s}}`, "latency"), ["latency"], formatLatency, formatLatencyAxis),
+            chart("ioGraph", () => `(${kind(`rate(zookeeper_fsynctime_sum{${s}}[1m])`, "fsync")} or ${kind(`rate(zookeeper_snapshottime_sum{${s}}[1m])`, "snapshot")})`, ["fsync", "snapshot"], formatRate, formatRate),
+            chart("connGraph", () => `(${kind(`zookeeper_num_alive_connections{${s}}`, "connections")} or ${kind(`zookeeper_open_file_descriptor_count{${s}}`, "open_fds")})`, ["connections", "open_fds"], formatCount, formatCount),
+            chart("heapGraph", () => kind(`zookeeper_jvm_memory_bytes_used{${s},area="heap"} / zookeeper_jvm_memory_bytes_max{${s},area="heap"} * 100`, "heap"), ["heap"], api.formatPercent, api.formatAxisPercent),
+            chart("dataGraph", () => `(${kind(`zookeeper_znode_count{${s}}`, "znodes")} or ${kind(`zookeeper_watch_count{${s}}`, "watches")})`, ["znodes", "watches"], formatCount, formatCount),
+            chart("sizeGraph", () => kind(`zookeeper_approximate_data_size{${s}} / 1024 / 1024`, "data_mb"), ["data_mb"], formatMB, formatCount)
+        ];
+    };
+    const get = async (expr) => {
+        const rows = await api.fetchInstant(expr);
+        if (!rows.length) return null;
+        const value = parseFloat(rows[0].value[1]);
+        return isFinite(value) ? value : null;
+    };
+    const updateNow = async () => {
+        const s = sel();
+        const [role, latency, connections, heap, znodes, watches] = await Promise.all([
+            get(`clamp_max(zookeeper_synced_followers{${s}} + 1, 1) or (up{${s}} == 1) * 0`),
+            get(`zookeeper_avg_latency{${s}}`),
+            get(`zookeeper_num_alive_connections{${s}}`),
+            get(`zookeeper_jvm_memory_bytes_used{${s},area="heap"} / zookeeper_jvm_memory_bytes_max{${s},area="heap"} * 100`),
+            get(`zookeeper_znode_count{${s}}`),
+            get(`zookeeper_watch_count{${s}}`)
+        ]);
+        live.setStat(document.getElementById("statRole"), role == null ? "—" : (role >= 1 ? "leader" : "follower"));
+        live.setStat(document.getElementById("statLatency"), formatLatency(latency));
+        live.setStat(document.getElementById("statConnections"), formatCount(connections));
+        live.setStat(document.getElementById("statHeap"), heap == null ? "—" : api.formatPercent(heap));
+        live.setStat(document.getElementById("statZnodes"), formatCount(znodes));
+        live.setStat(document.getElementById("statWatches"), formatCount(watches));
+    };
+    const controller = window.KiveDashboard.create({ buildCharts, updateNow });
+    select.addEventListener("change", () => {
+        host = select.value;
+        const url = new URL(location.href);
+        url.searchParams.set("host", host);
+        history.replaceState(null, "", url);
+        controller.rebuild();
+    });
+    controller.start();
+})();
+</script>
+{{template "workers_tail" .}}

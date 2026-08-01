@@ -1,0 +1,262 @@
+# zookeeper
+
+Apache ZooKeeper 3.9 ensemble with TLS-only client and quorum ports. Suitable as Patroni's DCS.
+
+**Version:** 1.1.11
+
+Image: `<image_registry>/zookeeper:3.9.5-golden1` (runs as uid/gid 1000).
+`latest` is published as a convenience alias but is not used for deployment.
+Images are published by the zi3a7k image_factory bucket. Set `image_registry`
+in `workspace/bucket.conf` (this workspace uses `192.168.1.195:30000/kive`);
+Docker daemons must trust that private HTTPS registry before deployment.
+
+## Use as a template
+
+```bash
+kive job create zookeeper --job-template=zookeeper
+# or clone under another job folder name:
+kive job create zk --job-template=zookeeper
+```
+
+Sources use `[[job_name]]` / `.bt` so ports, KV paths, selectors, and compose
+names follow the job folder name.
+
+Label workers with the **job folder name** (default selector):
+
+```json
+{ "host": "10.0.0.1", "labels": ["zookeeper"], "memory": "16 gb", "cpu": "12 ghz" }
+```
+
+Use an **odd** number of nodes (3 recommended) for quorum. Prefer **dedicated
+ZooKeeper workers** (do not co-locate with Postgres or Vault when possible).
+
+## Role
+
+```
+zookeeper (deployment_seq 0)  →  postgres (deployment_seq 1)
+```
+
+Postgres declares a **job-only** demand on `zookeeper` (`hook_plan_order` /
+`hook_wait_zookeeper`). That edge gives ZooKeeper a lower `deployment_seq` so
+**`kive deploy`** finishes this job (including health_check) before postgres starts.
+No marker hook is required on this job.
+
+## Optimizations
+
+When changing an optimization, update **this section** and the linked tables in
+the same change.
+
+| Area | What | Source / formula |
+|------|------|------------------|
+| **Memory budget** | Cgroup + JVM from kive reservation `$M` | `[zookeeper] memory` in `bucket.jobs.conf` → KV `memory` (MB) |
+| **CPU budget** | Compose `cpus` from kive reservation | `[zookeeper] cpu` → KV `cpu` (MHz) → `max(1, ⌊mhz/2400⌋)` |
+| **mem_limit** | Hard cgroup ceil | `$M` (= KV `memory`) |
+| **mem_reservation** | Soft reserve | `min_memory_mb` |
+| **JVM heap** | Leave ~25% + 256 MB floor for off-heap | `max(256, min(⌊0.75×$M⌋, $M−256))` |
+| **cpus** | Compose CPU pin | `max(1, ⌊cpu_mhz/2400⌋)` |
+| **ulimits** | Avoid FD / process exhaustion | nofile/nproc 65536 |
+| **restart / grace** | Survive host restarts; clean stop | `restart: always`, `stop_grace_period: 30s` |
+| **AdminServer** | No unauthenticated `:8080` on host net | `admin.enableServer=false` |
+| **Scrape** | Keep Prometheus `up` intact (RE2-safe) | Marker label skips `up` / `zookeeper_*`; no `(?!…)` |
+| **plan_order** | Safe bootstrap / rolling | Fail-closed; leader last when upgrading |
+| **Health** | Every allocation: local Mode + ensemble majority + one leader | `hook_health_check` |
+| **Quorum alert** | Works for 3+ odd sizes | `count(up==1) < floor(count(up)/2)+1` |
+| **Image** | Golden registry image | `<image_registry>/zookeeper:3.9.5-golden1` |
+| **Host OS** | Dedicated-worker sysctl / limits / THP | `tune-host.sh` on `make start`/`restart` |
+
+**Recommended reservation** — same pattern as postgres: both **memory** and **cpu**
+come from kive (`bucket.jobs.conf` → build → `kive/job/zookeeper/{memory,cpu}`).
+Do not hardcode limits in compose outside those KV values.
+
+```toml
+[zookeeper]
+memory = "1024 mb"
+cpu = "1200 mhz"
+```
+
+`memory` must sit within manifesto bounds (`512 mb`–`3584 mb`). At `$M=1024`:
+heap ≈ 768 MB, ~256 MB left for native/metaspace inside `mem_limit`.
+Raising either value requires `kive build && kive deploy --jobs zookeeper` so
+templates re-render.
+
+## Resources
+
+| Setting | Value |
+|---------|-------|
+| Selectors | `[[job_name]]` (job folder name) |
+| Memory | min `512 mb`, max `3584 mb` |
+| Image | `<image_registry>/zookeeper:3.9.5-golden1` |
+| `max_concurrent_starts` | **0** (all new nodes at once — required for quorum) |
+| `max_concurrent_restarts` | **1** (rolling; never restart a majority together) |
+| `min_allocations_count` | 3 |
+
+### Container
+
+Compose (`docker-compose.yml.tpl.bt`) pins resources to `$M` (plain Compose
+ignores Swarm-only `deploy.resources`):
+
+| Setting | Value |
+|---------|-------|
+| `mem_limit` / deploy limits | `$M` |
+| `mem_reservation` | `min_memory_mb` |
+| `cpus` | `max(1, ⌊cpu_mhz/2400⌋)` |
+| `JVMFLAGS` `-Xms/-Xmx` | heap formula above |
+| `ulimits` | nofile/nproc 65536 |
+| `restart` | `always` |
+| `stop_grace_period` | 30s |
+| `network_mode` | `host` |
+
+### Ensemble / security
+
+| Setting | Value |
+|---------|-------|
+| Client | TLS-only `secureClientPort` (no cleartext `clientPort`) |
+| Quorum | `sslQuorum=true`, `clientAuth=need` |
+| AdminServer | `admin.enableServer=false` |
+| Standalone / reconfig | disabled |
+| 4lw whitelist | `srvr,stat,mntr,ruok,conf` |
+| Autopurge | retain 10 / every 1h |
+
+## Host OS tuning
+
+`make start` / `make restart` run `tune-host.sh` as root before compose up.
+`vm.overcommit_memory` is **host-wide** (affects every process on the VM).
+
+Configure it in `workspace/bucket.conf` → `vars/bucket` (both ZooKeeper and
+Postgres read the same keys via rendered `tune-host.env`):
+
+```toml
+# Dedicated ensemble hosts (default if unset)
+# vm_overcommit_memory = "2"
+# vm_overcommit_ratio = "80"
+
+# Shared VM (test/accept) — safer when co-locating with Postgres:
+vm_overcommit_memory = "0"
+```
+
+| Setting | Value | Why |
+|---------|-------|-----|
+| Container `ulimits` | nofile/nproc 65536 | Session + quorum FD headroom (`maxClientCnxns=256`) |
+| `vm.swappiness` | 1 | Prefer reclaim over swapping JVM / zk data pages |
+| `vm.dirty_*_ratio` | bg 5 / dirty 20 | Smoother writeback under transaction log traffic |
+| `vm.zone_reclaim_mode` | 0 | Avoid NUMA reclaim stalls |
+| `vm.overcommit_memory` | `vars/bucket` `vm_overcommit_memory` (default **2**) | `2` dedicated; use **0** on shared test/accept VMs |
+| `vm.overcommit_ratio` | `vars/bucket` `vm_overcommit_ratio` (default **80**) | Cap commit charge when mode is `2` |
+| `fs.file-max` / `fs.aio-max-nr` | raised | Headroom for connections / async I/O |
+| Transparent Huge Pages | `never` | Avoid latency spikes; persisted via systemd oneshot when available |
+| `/etc/security/limits.d/99-kive-zookeeper.conf` | nofile/nproc 65536 | Host login/process ceilings |
+
+**Not applied:** static hugepage reservation (JVM heap comes from kive `$M`).
+
+Verify on a worker after deploy:
+
+```bash
+sysctl vm.swappiness vm.overcommit_memory vm.dirty_ratio
+cat /sys/kernel/mm/transparent_hugepage/enabled
+sudo docker exec zookeeper bash -c 'ulimit -n'
+```
+
+## Ports
+
+| Port key | Use |
+|----------|-----|
+| `<job>_port_client` | TLS client (Patroni) |
+| `<job>_port_follower` | Quorum follower |
+| `<job>_port_election` | Leader election |
+| `<job>_port_metrics` | Prometheus `/metrics` (HTTP) |
+
+## TLS
+
+| Cert | Notes |
+|------|-------|
+| `quorum` | PKCS#8; per-worker; used for client + quorum TLS |
+
+Deploy stages `quorum.crt`, `quorum.key`, and `ca-trust.crt`. `make fix-certs-perms` builds `./certs/quorum.pem` (cert+key). ZooKeeper reads `/conf/certs/quorum.pem` and `/conf/certs/ca-trust.crt`.
+
+Hostname verification is off (CN-only certs); leave as follow-up if SANs are added.
+
+## Hooks
+
+| Hook | When | Description |
+|------|------|-------------|
+| `hook_plan_order` | pre_deploy | Bootstrap vs rolling order (fail-closed) |
+| `hook_health_check` | readiness | Local Mode + ensemble majority + one leader (every allocation) |
+| `hook_cluster_status` | CLI | Leader/followers via 4lw `srvr` |
+
+```bash
+kive hooks hook_cluster_status zookeeper
+```
+
+## Health check
+
+Manifest probes + hook:
+
+- HTTP GET `/metrics` on `<job>_port_metrics` (plain HTTP — safe to probe)
+- `hook_health_check`: TLS `srvr` Mode on this node, then ensemble majority + one leader (cluster formation; every allocation)
+- Wait: 60 × 2s
+
+Do **not** TCP-probe `<job>_port_client`: it is TLS-only. A bare TCP connect triggers Netty
+`SslHandler` handshake failure and noisy `CertificateVerifier` / `zkServer is null` NPEs
+(especially while the server is still starting — empty `[myid:]` in logs).
+
+## Monitoring
+
+| Asset | Location |
+|-------|----------|
+| Scrape | `_prometheus/scrape.yaml.tpl` — HTTP `/metrics`; does **not** rename `up` |
+| Alerts | `_prometheus/alerts/alerts.yaml.bt` |
+| Runbooks | `_prometheus/runbooks/` |
+| Dashboards | `_prometheus/dashboards/` — Prometheus consoles |
+
+### Dashboards
+
+| Console | Purpose |
+|---------|---------|
+| `ensemble` | Overview table (member state, role, latency, connections, heap, znodes, watches) |
+| `health` | Quorum, availability, latency, heap, elections, connections, and descriptor pressure |
+| `performance` | Per-node latency, fsync/snapshot work, connections, JVM heap, object counts, and data size |
+| `debugging` | Debugging view for outstanding requests, pending syncs, elections, descriptors, and data growth |
+| `node_detail` | Per-node drill-down (linked from ensemble; hidden from dashboard index) |
+
+Navigation between Overview / Health / Performance / Debugging is shared on those pages (same pattern as PostgreSQL).
+
+## Deploy
+
+```bash
+kive build
+kive cat jobs   # this job should be deployment_seq 0 when postgres demands it
+kive deploy --jobs zookeeper,postgres
+```
+
+### Rollout order
+
+| Scenario | Order |
+|----------|-------|
+| First bootstrap | All servers start together (`max_concurrent_starts: 0`); `server.1` first in order only when batching |
+| Rolling upgrade | Current leader **last**; one at a time |
+
+With `standaloneEnabled=false`, a single node stays `Mode=looking` forever. Starting one-at-a-time deadlocks health: peers never start until the first node is healthy, and the first node never becomes healthy without peers.
+
+Ordering failures **block** deploy (fail-closed).
+
+## Operations
+
+SELinux hosts need `:z` on Docker **bind** mounts for `./certs`, `./data`, and config files (already set). Snapshots and transaction logs live in job `./data` (`dataDir=/data`). Process logs go to stderr (`docker logs`). TLS uses `./certs` (`quorum.pem` + `ca-trust.crt`). `make start` / `restart` **force-recreate** so a deploy rsync that replaces those dirs cannot leave mounts on deleted inodes.
+
+Never restart a majority of nodes at once.
+
+## Troubleshooting
+
+| Symptom | Check |
+|---------|-------|
+| No quorum / no leader | `hook_cluster_status`; metrics `up`; runbook `zookeeper_quorum_at_risk` |
+| `Mode=looking` forever / health stuck on first node | Ensure `max_concurrent_starts: 0`; start all members before expecting quorum |
+| Heap pressure | Raise `memory` reservation; runbook `zookeeper_jvm_memory_high` |
+| OOM / cgroup kill | Confirm `$M` ≥ heap + ~256 MB; `mem_limit` in compose |
+| Alerts never fire on scrape | Ensure scrape leaves `up` un-prefixed |
+| Netty `zkServer is null` NPE spam | Something plain-TCP’d the TLS client port — use metrics HTTP + mTLS `srvr` only |
+| `KeyManagerException` / `NoSuchFileException: …/quorum.pem` | Bind mount orphaned (`mountinfo` shows `…//deleted`) after rsync replaced `./certs` or `./data` under a live container. `make start` force-recreates. Check: `docker exec zookeeper cat /proc/1/mountinfo \| grep deleted` |
+
+## Related
+
+- **postgres** — Patroni DCS client (depends on this job)

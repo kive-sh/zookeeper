@@ -1,0 +1,60 @@
+{{- /* Hard budget $M = kive job reservation (kive/job/<job>/memory MB).
+     Optional Bufferline size pins discrete heap; else ≈50% × R capped 4g. */ -}}
+{{- $size := lower (trim (getOptional "vars/bucket/job/[[job_name]]" "size")) -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
+{{- $heapMB := max 256 (min (div $memMB 2) 4096) -}}
+{{- if eq $size "s" -}}{{- $heapMB = 512 -}}
+{{- else if eq $size "m" -}}{{- $heapMB = 1024 -}}
+{{- else if eq $size "l" -}}{{- $heapMB = 2048 -}}
+{{- else if eq $size "xl" -}}{{- $heapMB = 4096 -}}
+{{- end -}}
+{{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
+{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
+{{- $cores := max 1 (div $cpuMHz 2400) -}}
+{{- $imageRegistry := trim (get "vars/bucket" "image_registry") -}}
+services:
+  [[job_name]]:
+    image: "{{ $imageRegistry }}/zookeeper:3.9.5-golden1"
+    pull_policy: always
+    container_name: [[job_name]]
+    hostname: "{{ .WorkerIP }}"
+    network_mode: host
+    restart: unless-stopped
+    stop_grace_period: 30s
+    entrypoint: ["/bin/bash", "/conf/entrypoint.sh"]
+    # Non-Swarm Compose ignores deploy.resources; pin limits explicitly.
+    mem_limit: {{ $memMB }}m
+    mem_reservation: {{ $minMemMB }}m
+    cpus: {{ $cores }}
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+      nproc:
+        soft: 65536
+        hard: 65536
+    environment:
+      ZOO_MY_ID: {{ add (int (get (printf "kive/job/[[job_name]]/worker/%s" .WorkerIP) "[[job_name]]_allocation_index")) 1 }}
+      # Keep txn logs under the ./data bind (no separate /logs mount). The image
+      # entrypoint chowns ZOO_DATA_LOG_DIR; leaving the image default (/datalog or
+      # /logs) causes "chown: ... Permission denied" on recreate.
+      ZOO_DATA_DIR: /data
+      ZOO_DATA_LOG_DIR: /data
+      JVMFLAGS: "-Xms{{ if ge $heapMB 1024 }}{{ div $heapMB 1024 }}g{{ else }}{{ $heapMB }}m{{ end }} -Xmx{{ if ge $heapMB 1024 }}{{ div $heapMB 1024 }}g{{ else }}{{ $heapMB }}m{{ end }}"
+      ZOO_METRICS_PROVIDER_CLASS_NAME: org.apache.zookeeper.metrics.prometheus.PrometheusMetricsProvider
+      ZOO_4LW_COMMANDS_WHITELIST: "srvr,stat,mntr,conf,ruok"
+    deploy:
+      resources:
+        limits:
+          cpus: "{{ $cores }}"
+          memory: {{ $memMB }}m
+        reservations:
+          cpus: "{{ $cores }}"
+          memory: {{ $minMemMB }}m
+    volumes:
+      - ./entrypoint.sh:/conf/entrypoint.sh:ro,z
+      - ./zoo.cfg:/conf/zoo.cfg:ro,z
+      - ./certs:/conf/certs:ro,z
+      # Always job-local ./data. make start force-recreates so a deploy rsync
+      # that replaces that dir cannot leave mounts on deleted inodes.
+      - ./data:/data:z

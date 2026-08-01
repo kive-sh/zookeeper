@@ -1,0 +1,63 @@
+{{- /* Bufferline: maxClientCnxns S/M=60, L=120, XL=200; else scale from $M. */ -}}
+{{- $size := lower (trim (getOptional "vars/bucket/job/[[job_name]]" "size")) -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
+{{- $maxCnxns := min 200 (max 60 (div $memMB 32)) -}}
+{{- if or (eq $size "s") (eq $size "m") -}}{{- $maxCnxns = 60 -}}
+{{- else if eq $size "l" -}}{{- $maxCnxns = 120 -}}
+{{- else if eq $size "xl" -}}{{- $maxCnxns = 200 -}}
+{{- end -}}
+# Rendered per allocation — ZooKeeper ensemble (Patroni DCS, etc.).
+# Tuned to Bufferline ZooKeeper profiles (bufferline/zookeeper-tuning.html); size={{ $size }}
+tickTime=2000
+initLimit=10
+syncLimit=5
+dataDir=/data
+# Transaction logs share ./data (no separate ./logs). Process logs go to stderr.
+secureClientPort={{ get "kive/bucket" "[[job_name]]_port_client" }}
+4lw.commands.whitelist=srvr,stat,mntr,ruok,conf
+maxClientCnxns={{ $maxCnxns }}
+
+# Auto-purge: retain 10 snapshots and purge every 1 hour
+autopurge.snapRetainCount=10
+autopurge.purgeInterval=1
+
+# Disable standalone mode to ensure cluster quorum is always required
+standaloneEnabled=false
+reconfigEnabled=false
+# Host networking would otherwise expose unauthenticated AdminServer on :8080.
+admin.enableServer=false
+
+# Quorum TLS (leader election + ZAB) and TLS-only client port.
+serverCnxnFactory=org.apache.zookeeper.server.NettyServerCnxnFactory
+sslQuorum=true
+leader.closeSocketAsync=true
+learner.closeSocketAsync=true
+# Quorum + client TLS material from the mounted certs folder (./certs → /conf/certs).
+# Makefile builds quorum.pem (crt+key); trust store is kive's ca-trust.crt.
+ssl.quorum.keyStore.location=/conf/certs/quorum.pem
+ssl.quorum.keyStore.type=PEM
+ssl.quorum.trustStore.location=/conf/certs/ca-trust.crt
+ssl.quorum.trustStore.type=PEM
+ssl.quorum.clientAuth=need
+ssl.quorum.hostnameVerification=false
+ssl.keyStore.location=/conf/certs/quorum.pem
+ssl.keyStore.type=PEM
+ssl.trustStore.location=/conf/certs/ca-trust.crt
+ssl.trustStore.type=PEM
+ssl.clientAuth=need
+ssl.hostnameVerification=false
+ssl.clientHostnameVerification=false
+# Allow TLS 1.2+ so kive CLI hooks on macOS (LibreSSL Python) can speak 4lw.
+ssl.protocol=TLSv1.2
+ssl.enabledProtocols=TLSv1.2,TLSv1.3
+ssl.quorum.protocol=TLSv1.2
+ssl.quorum.enabledProtocols=TLSv1.2,TLSv1.3
+
+# Host networking: bind quorum ports on all local IPs (avoids BindException when
+# the address in server.N is not assigned to an interface on this host).
+quorumListenOnAllIPs=true
+metricsProvider.className=org.apache.zookeeper.metrics.prometheus.PrometheusMetricsProvider
+metricsProvider.httpPort={{ get "kive/bucket" "[[job_name]]_port_metrics" }}
+{{- range $index, $ip := split (get "kive/job/[[job_name]]" "workers") "," }}
+server.{{ add $index 1 }}={{ $ip }}:{{ get "kive/bucket" "[[job_name]]_port_follower" }}:{{ get "kive/bucket" "[[job_name]]_port_election" }}
+{{- end }}
