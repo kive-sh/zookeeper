@@ -7,7 +7,7 @@
 ## Diagnosis
 
 ```bash
-docker logs zookeeper --tail 50 | grep -i gc
+docker logs "$(docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" --tail 50 | grep -i gc
 curl -s http://127.0.0.1:<zookeeper_port_metrics>/metrics | grep jvm_memory
 ```
 

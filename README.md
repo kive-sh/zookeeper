@@ -2,13 +2,19 @@
 
 Apache ZooKeeper 3.9 ensemble with TLS-only client and quorum ports. Suitable as Patroni's DCS.
 
-**Version:** 1.1.11
+**Version:** 1.1.12
 
 Image: `<image_registry>/zookeeper:3.9.5-golden1` (runs as uid/gid 1000).
 `latest` is published as a convenience alias but is not used for deployment.
-Images are published by the zi3a7k image_factory bucket. Set `image_registry`
-in `workspace/bucket.conf` (this workspace uses `192.168.1.195:30000/kive`);
-Docker daemons must trust that private HTTPS registry before deployment.
+Images are published by the zi3a7k image_factory bucket and also to GHCR on
+pushes to `main` / `v*` tags. Set `image_registry` in `workspace/bucket.conf`
+(this workspace uses `192.168.1.195:30000/kive`); when unset, compose defaults
+to `ghcr.io/kive-sh`.
+
+```bash
+docker pull ghcr.io/kive-sh/zookeeper:3.9.5-golden1
+```
+
 
 ## Use as a template
 
@@ -153,7 +159,7 @@ Verify on a worker after deploy:
 ```bash
 sysctl vm.swappiness vm.overcommit_memory vm.dirty_ratio
 cat /sys/kernel/mm/transparent_hugepage/enabled
-sudo docker exec zookeeper bash -c 'ulimit -n'
+sudo docker exec "$(sudo docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" bash -c 'ulimit -n'
 ```
 
 ## Ports
@@ -206,19 +212,20 @@ Do **not** TCP-probe `<job>_port_client`: it is TLS-only. A bare TCP connect tri
 | Scrape | `_prometheus/scrape.yaml.tpl` — HTTP `/metrics`; does **not** rename `up` |
 | Alerts | `_prometheus/alerts/alerts.yaml.bt` |
 | Runbooks | `_prometheus/runbooks/` |
-| Dashboards | `_prometheus/dashboards/` — Prometheus consoles |
+| Dashboards | `_prometheus/dashboards/` — Observe ES module plugins |
 
 ### Dashboards
 
-| Console | Purpose |
-|---------|---------|
-| `ensemble` | Overview table (member state, role, latency, connections, heap, znodes, watches) |
-| `health` | Quorum, availability, latency, heap, elections, connections, and descriptor pressure |
-| `performance` | Per-node latency, fsync/snapshot work, connections, JVM heap, object counts, and data size |
-| `debugging` | Debugging view for outstanding requests, pending syncs, elections, descriptors, and data growth |
-| `node_detail` | Per-node drill-down (linked from ensemble; hidden from dashboard index) |
+Observe plugin (`*.js`) — loaded by the Monitoring hub as ES modules.
 
-Navigation between Overview / Health / Performance / Debugging is shared on those pages (same pattern as PostgreSQL).
+| Plugin | Kind | Purpose |
+|--------|------|---------|
+| `metrics.js` | lib | Shared PromQL helpers and theme color maps (not listed in hub) |
+| `ensemble.js` | list | Overview table (member state, role, latency, connections, heap, znodes, watches) |
+| `health.js` | list | Quorum, availability, latency, heap, elections, and descriptor pressure |
+| `performance.js` | list | Cluster-wide latency, fsync/snapshot, connections, JVM heap, object counts, and data size |
+| `debugging.js` | list | Outstanding requests, pending syncs, elections, descriptors, and data growth |
+| `node_detail.js` | detail | Per-node drill-down linked from ensemble |
 
 ## Deploy
 
@@ -255,7 +262,7 @@ Never restart a majority of nodes at once.
 | OOM / cgroup kill | Confirm `$M` ≥ heap + ~256 MB; `mem_limit` in compose |
 | Alerts never fire on scrape | Ensure scrape leaves `up` un-prefixed |
 | Netty `zkServer is null` NPE spam | Something plain-TCP’d the TLS client port — use metrics HTTP + mTLS `srvr` only |
-| `KeyManagerException` / `NoSuchFileException: …/quorum.pem` | Bind mount orphaned (`mountinfo` shows `…//deleted`) after rsync replaced `./certs` or `./data` under a live container. `make start` force-recreates. Check: `docker exec zookeeper cat /proc/1/mountinfo \| grep deleted` |
+| `KeyManagerException` / `NoSuchFileException: …/quorum.pem` | Bind mount orphaned (`mountinfo` shows `…//deleted`) after rsync replaced `./certs` or `./data` under a live container. `make start` force-recreates. Check: `docker exec "$(docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" cat /proc/1/mountinfo \| grep deleted` |
 
 ## Related
 

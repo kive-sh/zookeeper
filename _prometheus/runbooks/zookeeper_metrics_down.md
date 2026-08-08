@@ -9,7 +9,7 @@
 ```bash
 kive job_command zookeeper command_cluster_status
 docker ps --filter name=zookeeper
-docker logs zookeeper --tail 50
+docker logs "$(docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" --tail 50
 curl -s http://127.0.0.1:<zookeeper_port_metrics>/metrics | head
 ```
 

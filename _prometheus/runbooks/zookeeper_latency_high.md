@@ -9,8 +9,8 @@
 ## Diagnosis
 
 ```bash
-docker exec zookeeper zkCli.sh -server 127.0.0.1:<zookeeper_port_client> stat
-docker logs zookeeper --tail 100
+docker exec "$(docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" zkCli.sh -server 127.0.0.1:<zookeeper_port_client> stat
+docker logs "$(docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" --tail 100
 iostat -x 1 5
 df -h
 ```

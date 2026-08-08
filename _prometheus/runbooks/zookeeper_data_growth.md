@@ -9,14 +9,14 @@
 ## Diagnosis
 
 ```bash
-docker exec zookeeper zkCli.sh -server 127.0.0.1:<zookeeper_port_client> ls /
-docker exec zookeeper zkCli.sh -server 127.0.0.1:<zookeeper_port_client> stat
+docker exec "$(docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" zkCli.sh -server 127.0.0.1:<zookeeper_port_client> ls /
+docker exec "$(docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" zkCli.sh -server 127.0.0.1:<zookeeper_port_client> stat
 ```
 
 Inspect Patroni DCS path:
 
 ```bash
-docker exec zookeeper zkCli.sh -server 127.0.0.1:<zookeeper_port_client> ls /service/postgres
+docker exec "$(docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" zkCli.sh -server 127.0.0.1:<zookeeper_port_client> ls /service/postgres
 ```
 
 ## Remediation

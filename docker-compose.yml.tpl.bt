@@ -11,12 +11,13 @@
 {{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
 {{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
 {{- $cores := max 1 (div $cpuMHz 2400) -}}
-{{- $imageRegistry := trim (get "vars/bucket" "image_registry") -}}
+{{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry") -}}
+{{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
 services:
   [[job_name]]:
     image: "{{ $imageRegistry }}/zookeeper:3.9.5-golden1"
     pull_policy: always
-    container_name: [[job_name]]
+    container_name: [[bucket_id]]-[[job_name]]
     hostname: "{{ .WorkerIP }}"
     network_mode: host
     restart: unless-stopped
@@ -33,6 +34,16 @@ services:
       nproc:
         soft: 65536
         hard: 65536
+    # json-file so coroot_node_agent can tail stdout (local driver is not supported).
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      kive.bucket: "{{ .BucketID }}"
+      kive.job: "{{ .Job }}"
+      kive.allocation: "{{ .AllocationID }}"
     environment:
       ZOO_MY_ID: {{ add (int (get (printf "kive/job/[[job_name]]/worker/%s" .WorkerIP) "[[job_name]]_allocation_index")) 1 }}
       # Keep txn logs under the ./data bind (no separate /logs mount). The image

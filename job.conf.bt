@@ -1,27 +1,43 @@
-job {
-  version("1.1.11")
-  description("Apache ZooKeeper ensemble (TLS client + quorum) for Patroni DCS")
-  selectors("[[job_name]]")
-  max_concurrent_starts(0)
-  max_concurrent_restarts(1)
-  min_allocations_count(3)
-  resources(
-    memory(min("512 mb"), max("8192 mb")),
-    cpu(min("1200 mhz"), max("9600 mhz")),
-    ports([[job_name]]_port_client(), [[job_name]]_port_election(), [[job_name]]_port_follower(), [[job_name]]_port_metrics(protocol("http")))
-  )
-  health_check(
-    timeout_seconds(5), wait(attempts(60), interval_seconds(2)),
-    readiness(http(port("[[job_name]]_port_metrics"), path("/metrics"), expect_status(200)))
-  )
-  certs(quorum(pkcs8(true), one(false), subject(common_name("[[job_name]]"))))
-  hook hook_cluster_status {
-    executed_on("cli")
-  }
-  hook hook_health_check {
-    executed_on("readiness")
-  }
-  hook hook_plan_order {
-    executed_on("pre_deploy")
-  }
+version("1.1.12")
+description("Apache ZooKeeper ensemble (TLS client + quorum) for Patroni DCS")
+selectors("[[job_name]]")
+max_concurrent_starts(0)
+max_concurrent_restarts(1)
+min_allocations_count(3)
+resources {
+  memory { min("512 mb"); max("8192 mb"); };
+  cpu { min("1200 mhz"); max("9600 mhz"); };
+  ports {
+    [[job_name]]_port_client { protocol("https"); };
+    [[job_name]]_port_election { };
+    [[job_name]]_port_follower { };
+    [[job_name]]_port_metrics { protocol("http"); };
+  };
+};
+health_check {
+  timeout_seconds(5);
+  wait { attempts(60); interval_seconds(2); };
+  readiness {
+    http {
+      port("[[job_name]]_port_metrics");
+      path("/metrics");
+      expect_status(200);
+    };
+  };
+};
+certs {
+  quorum {
+    pkcs8(true);
+    one(false);
+    subject { common_name("[[job_name]]"); };
+  };
+};
+hook hook_cluster_status {
+  executed_on("cli")
+}
+hook hook_health_check {
+  executed_on("readiness")
+}
+hook hook_plan_order {
+  executed_on("pre_deploy")
 }
