@@ -1,0 +1,35 @@
+<!--
+  ZooKeeper logging config (mounted at /conf/logback.xml, which is on the
+  classpath). Without this file, logback-classic falls back to its
+  BasicConfigurator default of root=DEBUG to console, which floods stdout with
+  per-request Jetty/Netty DEBUG on every Prometheus metrics scrape.
+
+  Root level is INFO; override at deploy via the zookeeper.root.logger /
+  zookeeper.console.threshold system properties (see JVMFLAGS in the compose).
+-->
+<configuration>
+  <property name="zookeeper.console.threshold" value="${zookeeper.console.threshold:-INFO}" />
+
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+      <level>${zookeeper.console.threshold}</level>
+    </filter>
+    <encoder>
+      <pattern>%d{ISO8601} [myid:%X{myid}] - %-5level [%thread:%logger{63}@%line] - %msg%n</pattern>
+    </encoder>
+  </appender>
+
+  <!-- Quiet noisy HTTP/metrics-server internals regardless of root level. -->
+  <logger name="org.eclipse.jetty" level="INFO" />
+  <logger name="org.apache.zookeeper.server.NettyServerCnxnFactory" level="INFO" />
+
+  <!-- The kive health scheduler polls the 4lw `srvr` command several times a
+       second; each hit otherwise logs an INFO connection + x509 auth line.
+       Drop those two to WARN so routine probes are silent. -->
+  <logger name="org.apache.zookeeper.server.NettyServerCnxn" level="WARN" />
+  <logger name="org.apache.zookeeper.server.auth.X509AuthenticationProvider" level="WARN" />
+
+  <root level="${zookeeper.root.logger:-INFO}">
+    <appender-ref ref="CONSOLE" />
+  </root>
+</configuration>

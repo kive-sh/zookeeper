@@ -60,6 +60,9 @@ services:
     volumes:
       - ./entrypoint.sh:/conf/entrypoint.sh:ro,z
       - ./zoo.cfg:/conf/zoo.cfg:ro,z
+      # /conf is on the classpath; without a logback.xml here logback defaults
+      # to root=DEBUG (BasicConfigurator), flooding stdout. Pin it to INFO.
+      - ./logback.xml:/conf/logback.xml:ro,z
       - ./certs:/conf/certs:ro,z
       # Always job-local ./data. make start force-recreates so a deploy rsync
       # that replaces that dir cannot leave mounts on deleted inodes.

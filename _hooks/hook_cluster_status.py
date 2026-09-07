@@ -41,7 +41,9 @@ def main() -> int:
         sys.stderr.write(f"failed to fetch stat from {zk.job()} nodes\n")
         return 1
 
+    pg_job = zk.postgres_job()
     print(f"ensemble: {len(workers)} nodes", flush=True)
+    print(f"postgres_job: {pg_job} (DCS /service/{pg_job})", flush=True)
     print(f"queried: {queried}:{port}", flush=True)
     print(f"master: {leader or 'none'}", flush=True)
     if replicas:

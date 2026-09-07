@@ -42,10 +42,14 @@ ZooKeeper workers** (do not co-locate with Postgres or Vault when possible).
 zookeeper (deployment_seq 0)  →  postgres (deployment_seq 1)
 ```
 
-Postgres declares a **job-only** demand on `zookeeper` (`hook_plan_order` /
-`hook_wait_zookeeper`). That edge gives ZooKeeper a lower `deployment_seq` so
-**`kive deploy`** finishes this job (including health_check) before postgres starts.
-No marker hook is required on this job.
+Postgres declares a **job-only** demand on the ZooKeeper job named by
+`[postgres16] zookeeper_job` in `bucket.jobs.conf` (default `zookeeper`;
+`hook_plan_order` / `hook_wait_zookeeper`). That edge gives ZooKeeper a lower
+`deployment_seq` so **`kive deploy`** finishes this job (including health_check)
+before postgres starts. No marker hook is required on this job.
+
+This job's `[zookeeper] postgres_job` (default `postgres16`) names the Patroni
+cluster whose DCS tree is `/service/<postgres_job>`.
 
 ## Optimizations
 
@@ -78,7 +82,13 @@ Do not hardcode limits in compose outside those KV values.
 [zookeeper]
 memory = "1024 mb"
 cpu = "1200 mhz"
+postgres_job = "postgres16"   # Patroni job this ensemble serves (default postgres16)
 ```
+
+`postgres_job` names the PostgreSQL job whose Patroni DCS tree lives under
+`/service/<postgres_job>`. When unset it defaults to `postgres16`. `hook_cluster_status`
+prints that path. Keep it in sync with the Postgres job folder name and with
+HAProxy `postgres_job`.
 
 `memory` must sit within manifesto bounds (`512 mb`–`3584 mb`). At `$M=1024`:
 heap ≈ 768 MB, ~256 MB left for native/metaspace inside `mem_limit`.
@@ -267,4 +277,4 @@ Never restart a majority of nodes at once.
 
 ## Related
 
-- **postgres** — Patroni DCS client (depends on this job)
+- **postgres** — Patroni DCS client (depends on this job; name from `postgres_job`)

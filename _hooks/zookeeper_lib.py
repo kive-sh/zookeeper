@@ -15,6 +15,19 @@ def job() -> str:
     return kive.job_name()
 
 
+def bucket_job_var(key: str, default: str = "") -> str:
+    try:
+        value = (get_kv_value(f"vars/bucket/job/{job()}", key) or "").strip()
+    except Exception:  # noqa: BLE001
+        value = ""
+    return value or default
+
+
+def postgres_job() -> str:
+    """Patroni Postgres job this ensemble serves (bucket.jobs.conf postgres_job, default postgres16)."""
+    return bucket_job_var("postgres_job", "postgres16")
+
+
 def log(message: str) -> None:
     print(f"[{job()}] {message}", flush=True)
 

@@ -13,10 +13,11 @@ docker exec "$(docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' 
 docker exec "$(docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" zkCli.sh -server 127.0.0.1:<zookeeper_port_client> stat
 ```
 
-Inspect Patroni DCS path:
+Inspect Patroni DCS path (`postgres_job` from `[zookeeper]` in `bucket.jobs.conf`,
+default `postgres16`):
 
 ```bash
-docker exec "$(docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" zkCli.sh -server 127.0.0.1:<zookeeper_port_client> ls /service/postgres
+docker exec "$(docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" zkCli.sh -server 127.0.0.1:<zookeeper_port_client> ls /service/postgres16
 ```
 
 ## Remediation
