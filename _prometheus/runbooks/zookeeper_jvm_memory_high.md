@@ -11,9 +11,9 @@ docker logs "$(docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' 
 curl -s http://127.0.0.1:<zookeeper_port_metrics>/metrics | grep jvm_memory
 ```
 
-Heap size comes from the kive job reservation `$M` (`kive/job/zookeeper/memory`):
-roughly `min(0.75×$M, $M−256 MB)`, floored, with a 256 MB floor — leave room for
-native/metaspace inside the container `mem_limit`.
+Heap size comes from the RAM available to ZooKeeper `$M` (`kive/job/zookeeper/memory`):
+`max(256, min(⌊$M/2⌋, 4096))` MB — 50% of `$M`, cap 4 GB. The other half of the
+cgroup is for Netty/direct/native. `$M` is not whole VM RAM (OS/coroot are already excluded).
 
 ## Remediation
 

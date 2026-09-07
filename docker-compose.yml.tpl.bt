@@ -1,5 +1,6 @@
-{{- /* Hard budget $M = kive job reservation (kive/job/<job>/memory MB).
-     Heap ≈ 50% × $M capped at 4g. */ -}}
+{{- /* $M = RAM available to ZooKeeper (kive/job/<job>/memory MB). OS/coroot
+     are already excluded from this number. mem_limit = $M.
+     Heap = max(256, min($M/2, 4096)) — 50% of $M, cap 4g for GC pauses. */ -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
 {{- $heapMB := max 256 (min (div $memMB 2) 4096) -}}
 {{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}

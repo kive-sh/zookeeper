@@ -46,10 +46,8 @@ Postgres declares a **job-only** demand on the ZooKeeper job named by
 `[postgres16] zookeeper_job` in `bucket.jobs.conf` (default `zookeeper`;
 `hook_plan_order` / `hook_wait_zookeeper`). That edge gives ZooKeeper a lower
 `deployment_seq` so **`kive deploy`** finishes this job (including health_check)
-before postgres starts. No marker hook is required on this job.
-
-This job's `[zookeeper] postgres_job` (default `postgres16`) names the Patroni
-cluster whose DCS tree is `/service/<postgres_job>`.
+before postgres starts. No marker hook is required on this job. ZooKeeper does
+not name or depend on the Postgres job.
 
 ## Optimizations
 
@@ -58,11 +56,12 @@ the same change.
 
 | Area | What | Source / formula |
 |------|------|------------------|
-| **Memory budget** | Cgroup + JVM from kive reservation `$M` | `[zookeeper] memory` in `bucket.jobs.conf` → KV `memory` (MB) |
+| **Memory budget** | Cgroup + JVM from RAM available to ZK `$M` | `[zookeeper] memory` in `bucket.jobs.conf` → KV `memory` (MB). OS/coroot are already excluded |
 | **CPU budget** | Compose `cpus` from kive reservation | `[zookeeper] cpu` → KV `cpu` (MHz) → `max(1, ⌊mhz/2400⌋)` |
 | **mem_limit** | Hard cgroup ceil | `$M` (= KV `memory`) |
 | **mem_reservation** | Soft reserve | `min_memory_mb` |
-| **JVM heap** | Leave ~25% + 256 MB floor for off-heap | `max(256, min(⌊0.75×$M⌋, $M−256))` |
+| **JVM heap** | 50% of `$M` for heap; remainder Netty/native | `max(256, min(⌊$M/2⌋, 4096))` |
+| **maxClientCnxns** | Scale sessions with available RAM | `clamp(60, 200, ⌊$M/32⌋)` |
 | **cpus** | Compose CPU pin | `max(1, ⌊cpu_mhz/2400⌋)` |
 | **ulimits** | Avoid FD / process exhaustion | nofile/nproc 65536 |
 | **restart / grace** | Survive host restarts; clean stop | `restart: unless-stopped`, `init: true`, `stop_grace_period: 30s`; `make stop` uses `compose down -t 30` |
@@ -74,33 +73,24 @@ the same change.
 | **Image** | Golden registry image | `<image_registry>/zookeeper:3.9.5-golden1` |
 | **Host OS** | Dedicated-worker sysctl / limits / THP | `tune-host.sh` on `make start`/`restart` |
 
-**Recommended reservation** — same pattern as postgres: both **memory** and **cpu**
-come from kive (`bucket.jobs.conf` → build → `kive/job/zookeeper/{memory,cpu}`).
-Do not hardcode limits in compose outside those KV values.
+**Recommended reservation** — `[zookeeper] memory` is the RAM **available to ZooKeeper**, not whole VM RAM (OS/coroot are already excluded). Both **memory** and **cpu** come from kive (`bucket.jobs.conf` → build → `kive/job/zookeeper/{memory,cpu}`). Do not hardcode limits in compose outside those KV values. This job does **not** subtract a host slice from `$M`.
 
 ```toml
 [zookeeper]
-memory = "1024 mb"
+memory = "1024 mb"    # available to ZK, not whole VM
 cpu = "1200 mhz"
-postgres_job = "postgres16"   # Patroni job this ensemble serves (default postgres16)
 ```
 
-`postgres_job` names the PostgreSQL job whose Patroni DCS tree lives under
-`/service/<postgres_job>`. When unset it defaults to `postgres16`. `hook_cluster_status`
-prints that path. Keep it in sync with the Postgres job folder name and with
-HAProxy `postgres_job`.
-
-`memory` must sit within manifesto bounds (`512 mb`–`3584 mb`). At `$M=1024`:
-heap ≈ 768 MB, ~256 MB left for native/metaspace inside `mem_limit`.
-Raising either value requires `kive build && kive deploy --jobs zookeeper` so
-templates re-render.
+`memory` must sit within manifesto bounds (`512 mb`–`8192 mb`). At `$M=1024`:
+heap 512 MB, 512 MB left for Netty/direct/native inside `mem_limit`. At `$M=8192`
+heap caps at 4 GB. Raising either value requires `kive build && kive deploy --jobs zookeeper` so templates re-render.
 
 ## Resources
 
 | Setting | Value |
 |---------|-------|
 | Selectors | `[[job_name]]` (job folder name) |
-| Memory | min `512 mb`, max `3584 mb` |
+| Memory | min `512 mb`, max `8192 mb` |
 | Image | `<image_registry>/zookeeper:3.9.5-golden1` |
 | `max_concurrent_starts` | **0** (all new nodes at once — required for quorum) |
 | `max_concurrent_restarts` | **1** (rolling; never restart a majority together) |
@@ -116,7 +106,7 @@ ignores Swarm-only `deploy.resources`):
 | `mem_limit` / deploy limits | `$M` |
 | `mem_reservation` | `min_memory_mb` |
 | `cpus` | `max(1, ⌊cpu_mhz/2400⌋)` |
-| `JVMFLAGS` `-Xms/-Xmx` | heap formula above |
+| `JVMFLAGS` `-Xms/-Xmx` | `max(256, min(⌊$M/2⌋, 4096))` |
 | `ulimits` | nofile/nproc 65536 |
 | `restart` | `unless-stopped` |
 | `init` | `true` |
@@ -153,7 +143,7 @@ vm_overcommit_memory = "0"
 
 | Setting | Value | Why |
 |---------|-------|-----|
-| Container `ulimits` | nofile/nproc 65536 | Session + quorum FD headroom (`maxClientCnxns=256`) |
+| Container `ulimits` | nofile/nproc 65536 | Session + quorum FD headroom (`maxClientCnxns` from `$M`) |
 | `vm.swappiness` | 1 | Prefer reclaim over swapping JVM / zk data pages |
 | `vm.dirty_*_ratio` | bg 5 / dirty 20 | Smoother writeback under transaction log traffic |
 | `vm.zone_reclaim_mode` | 0 | Avoid NUMA reclaim stalls |
@@ -270,11 +260,11 @@ Never restart a majority of nodes at once.
 | No quorum / no leader | `hook_cluster_status`; metrics `up`; runbook `zookeeper_quorum_at_risk` |
 | `Mode=looking` forever / health stuck on first node | Ensure `max_concurrent_starts: 0`; start all members before expecting quorum |
 | Heap pressure | Raise `memory` reservation; runbook `zookeeper_jvm_memory_high` |
-| OOM / cgroup kill | Confirm `$M` ≥ heap + ~256 MB; `mem_limit` in compose |
+| OOM / cgroup kill | Confirm `$M` is RAM available to ZK; `mem_limit=$M` covers heap (50%) + native |
 | Alerts never fire on scrape | Ensure scrape leaves `up` un-prefixed |
 | Netty `zkServer is null` NPE spam | Something plain-TCP’d the TLS client port — use metrics HTTP + mTLS `srvr` only |
 | `KeyManagerException` / `NoSuchFileException: …/quorum.pem` | Bind mount orphaned (`mountinfo` shows `…//deleted`) after rsync replaced `./certs` or `./data` under a live container. `make start` force-recreates. Check: `docker exec "$(docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" cat /proc/1/mountinfo \| grep deleted` |
 
 ## Related
 
-- **postgres** — Patroni DCS client (depends on this job; name from `postgres_job`)
+- **postgres** — Patroni DCS client (depends on this job via `zookeeper_job`)
