@@ -1,13 +1,7 @@
-{{- /* Bufferline: maxClientCnxns S/M=60, L=120, XL=200; else scale from $M. */ -}}
-{{- $size := lower (trim (getOptional "vars/bucket/job/[[job_name]]" "size")) -}}
+{{- /* maxClientCnxns scales from the job memory reservation $M. */ -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
 {{- $maxCnxns := min 200 (max 60 (div $memMB 32)) -}}
-{{- if or (eq $size "s") (eq $size "m") -}}{{- $maxCnxns = 60 -}}
-{{- else if eq $size "l" -}}{{- $maxCnxns = 120 -}}
-{{- else if eq $size "xl" -}}{{- $maxCnxns = 200 -}}
-{{- end -}}
 # Rendered per allocation — ZooKeeper ensemble (Patroni DCS, etc.).
-# Tuned to Bufferline ZooKeeper profiles (bufferline/zookeeper-tuning.html); size={{ $size }}
 tickTime=2000
 initLimit=10
 syncLimit=5

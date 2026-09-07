@@ -1,13 +1,7 @@
 {{- /* Hard budget $M = kive job reservation (kive/job/<job>/memory MB).
-     Optional Bufferline size pins discrete heap; else ≈50% × R capped 4g. */ -}}
-{{- $size := lower (trim (getOptional "vars/bucket/job/[[job_name]]" "size")) -}}
+     Heap ≈ 50% × $M capped at 4g. */ -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
 {{- $heapMB := max 256 (min (div $memMB 2) 4096) -}}
-{{- if eq $size "s" -}}{{- $heapMB = 512 -}}
-{{- else if eq $size "m" -}}{{- $heapMB = 1024 -}}
-{{- else if eq $size "l" -}}{{- $heapMB = 2048 -}}
-{{- else if eq $size "xl" -}}{{- $heapMB = 4096 -}}
-{{- end -}}
 {{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
 {{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
 {{- $cores := max 1 (div $cpuMHz 2400) -}}
