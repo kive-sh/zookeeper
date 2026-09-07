@@ -15,6 +15,7 @@ services:
     hostname: "{{ .WorkerIP }}"
     network_mode: host
     restart: unless-stopped
+    init: true
     stop_grace_period: 30s
     entrypoint: ["/bin/bash", "/conf/entrypoint.sh"]
     # Non-Swarm Compose ignores deploy.resources; pin limits explicitly.

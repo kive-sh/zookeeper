@@ -12,7 +12,7 @@ start: tune-host fix-certs-perms
 	docker compose up -d --force-recreate --remove-orphans
 
 stop:
-	docker compose down --remove-orphans
+	docker compose down --remove-orphans -t 30
 
 restart: tune-host fix-certs-perms
 	docker compose up -d --force-recreate --remove-orphans

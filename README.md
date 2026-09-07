@@ -61,7 +61,7 @@ the same change.
 | **JVM heap** | Leave ~25% + 256 MB floor for off-heap | `max(256, min(⌊0.75×$M⌋, $M−256))` |
 | **cpus** | Compose CPU pin | `max(1, ⌊cpu_mhz/2400⌋)` |
 | **ulimits** | Avoid FD / process exhaustion | nofile/nproc 65536 |
-| **restart / grace** | Survive host restarts; clean stop | `restart: always`, `stop_grace_period: 30s` |
+| **restart / grace** | Survive host restarts; clean stop | `restart: unless-stopped`, `init: true`, `stop_grace_period: 30s`; `make stop` uses `compose down -t 30` |
 | **AdminServer** | No unauthenticated `:8080` on host net | `admin.enableServer=false` |
 | **Scrape** | Keep Prometheus `up` intact (RE2-safe) | Marker label skips `up` / `zookeeper_*`; no `(?!…)` |
 | **plan_order** | Safe bootstrap / rolling | Fail-closed; leader last when upgrading |
@@ -108,8 +108,9 @@ ignores Swarm-only `deploy.resources`):
 | `cpus` | `max(1, ⌊cpu_mhz/2400⌋)` |
 | `JVMFLAGS` `-Xms/-Xmx` | heap formula above |
 | `ulimits` | nofile/nproc 65536 |
-| `restart` | `always` |
-| `stop_grace_period` | 30s |
+| `restart` | `unless-stopped` |
+| `init` | `true` |
+| `stop_grace_period` | 30s; `make stop` uses `compose down -t 30` |
 | `network_mode` | `host` |
 
 ### Ensemble / security
