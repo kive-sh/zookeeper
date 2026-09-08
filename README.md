@@ -57,12 +57,12 @@ the same change.
 | Area | What | Source / formula |
 |------|------|------------------|
 | **Memory budget** | Cgroup + JVM from RAM available to ZK `$M` | `[zookeeper] memory` in `bucket.jobs.conf` → KV `memory` (MB). OS/coroot are already excluded |
-| **CPU budget** | Compose `cpus` from kive reservation | `[zookeeper] cpu` → KV `cpu` (MHz) → `max(1, ⌊mhz/2400⌋)` |
+| **CPU budget** | Compose `cpu_shares` from kive reservation | `[zookeeper] cpu` → KV `cpu` (MHz) → `clamp(2, 262144, mhz)`. No CFS quota |
 | **mem_limit** | Hard cgroup ceil | `$M` (= KV `memory`) |
 | **mem_reservation** | Soft reserve | `min_memory_mb` |
 | **JVM heap** | 50% of `$M` for heap; remainder Netty/native | `max(256, min(⌊$M/2⌋, 4096))` |
 | **maxClientCnxns** | Scale sessions with available RAM | `clamp(60, 200, ⌊$M/32⌋)` |
-| **cpus** | Compose CPU pin | `max(1, ⌊cpu_mhz/2400⌋)` |
+| **cpu_shares** | Contention weight (not a cap) | `clamp(2, 262144, cpu_mhz)` |
 | **ulimits** | Avoid FD / process exhaustion | nofile/nproc 65536 |
 | **restart / grace** | Survive host restarts; clean stop | `restart: unless-stopped`, `init: true`, `stop_grace_period: 30s`; `make stop` uses `compose down -t 30` |
 | **AdminServer** | No unauthenticated `:8080` on host net | `admin.enableServer=false` |
@@ -73,7 +73,7 @@ the same change.
 | **Image** | Golden registry image | `<image_registry>/zookeeper:3.9.5-golden1` |
 | **Host OS** | Dedicated-worker sysctl / limits / THP | `tune-host.sh` on `make start`/`restart` |
 
-**Recommended reservation** — `[zookeeper] memory` is the RAM **available to ZooKeeper**, not whole VM RAM (OS/coroot are already excluded). Both **memory** and **cpu** come from kive (`bucket.jobs.conf` → build → `kive/job/zookeeper/{memory,cpu}`). Do not hardcode limits in compose outside those KV values. This job does **not** subtract a host slice from `$M`.
+**Recommended reservation** — `[zookeeper] memory` is the RAM **available to ZooKeeper**, not whole VM RAM (OS/coroot are already excluded). Both **memory** and **cpu** come from kive (`bucket.jobs.conf` → build → `kive/job/zookeeper/{memory,cpu}`). `cpu` is placement plus compose `cpu_shares`; it is **not** a Docker CFS quota. Do not hardcode limits in compose outside those KV values. This job does **not** subtract a host slice from `$M`.
 
 ```toml
 [zookeeper]
@@ -105,7 +105,7 @@ ignores Swarm-only `deploy.resources`):
 |---------|-------|
 | `mem_limit` / deploy limits | `$M` |
 | `mem_reservation` | `min_memory_mb` |
-| `cpus` | `max(1, ⌊cpu_mhz/2400⌋)` |
+| `cpu_shares` | `clamp(2, 262144, cpu_mhz)` |
 | `JVMFLAGS` `-Xms/-Xmx` | `max(256, min(⌊$M/2⌋, 4096))` |
 | `ulimits` | nofile/nproc 65536 |
 | `restart` | `unless-stopped` |

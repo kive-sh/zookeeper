@@ -1,11 +1,12 @@
 {{- /* $M = RAM available to ZooKeeper (kive/job/<job>/memory MB). OS/coroot
      are already excluded from this number. mem_limit = $M.
-     Heap = max(256, min($M/2, 4096)) — 50% of $M, cap 4g for GC pauses. */ -}}
+     Heap = max(256, min($M/2, 4096)) — 50% of $M, cap 4g for GC pauses.
+     CPU: no CFS quota. cpu_shares = clamp(2, 262144, mhz). */ -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
 {{- $heapMB := max 256 (min (div $memMB 2) 4096) -}}
 {{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
 {{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
-{{- $cores := max 1 (div $cpuMHz 2400) -}}
+{{- $cpuShares := max 2 (min 262144 $cpuMHz) -}}
 {{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry") -}}
 {{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
 services:
@@ -22,7 +23,7 @@ services:
     # Non-Swarm Compose ignores deploy.resources; pin limits explicitly.
     mem_limit: {{ $memMB }}m
     mem_reservation: {{ $minMemMB }}m
-    cpus: {{ $cores }}
+    cpu_shares: {{ $cpuShares }}
     ulimits:
       nofile:
         soft: 65536
@@ -53,10 +54,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "{{ $cores }}"
           memory: {{ $memMB }}m
         reservations:
-          cpus: "{{ $cores }}"
           memory: {{ $minMemMB }}m
     volumes:
       - ./entrypoint.sh:/conf/entrypoint.sh:ro,z
