@@ -213,20 +213,20 @@ Do **not** TCP-probe `<job>_port_client`: it is TLS-only. A bare TCP connect tri
 | Scrape | `_prometheus/scrape.yaml.tpl` — HTTP `/metrics`; does **not** rename `up` |
 | Alerts | `_prometheus/alerts/alerts.yaml.bt` |
 | Runbooks | `_prometheus/runbooks/` |
-| Dashboards | `_prometheus/dashboards/` — Observe ES module plugins |
+| Dashboards | `_prometheus/dashboards/` — Observe chart pages (Markdown) and table plugins (JS) |
 
 ### Dashboards
 
-Observe plugin (`*.js`) — loaded by the Monitoring hub as ES modules.
+Observe → Dashboards. Chart pages are Markdown (`*.md`, default window 15m); tables and the PromQL lib stay JS.
 
 | Plugin | Kind | Purpose |
 |--------|------|---------|
 | `metrics.js` | lib | Shared PromQL helpers and theme color maps (not listed in hub) |
 | `ensemble.js` | list | Overview table (member state, role, latency, connections, heap, znodes, watches) |
-| `health.js` | list | Quorum, availability, latency, heap, elections, and descriptor pressure |
-| `performance.js` | list | Cluster-wide latency, fsync/snapshot, connections, JVM heap, object counts, and data size |
-| `debugging.js` | list | Outstanding requests, pending syncs, elections, descriptors, and data growth |
-| `node_detail.js` | detail | Per-node drill-down linked from ensemble |
+| `health.md` | list | Quorum, availability, latency, heap, elections, and descriptor pressure |
+| `performance.md` | list | Cluster-wide latency, fsync/snapshot, connections, JVM heap, object counts, and data size |
+| `debugging.md` | list | Outstanding requests, pending syncs, elections, descriptors, and data growth |
+| `node_detail.md` | detail | Per-node drill-down linked from ensemble |
 
 ## Deploy
 

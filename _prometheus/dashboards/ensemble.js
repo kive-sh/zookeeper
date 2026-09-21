@@ -269,7 +269,7 @@ function bindEnsembleTable(root, { onNavigate, setLiveText, formatLatencyMs, for
 }
 
 export default async function render(ctx) {
-  const { job = ZK_JOB, root, prom, kit, navigate, href } = ctx;
+  const { job = ZK_JOB, root, prom, kit, navigate, hrefTo } = ctx;
   const { esc, setLiveText, statsRowHtml, updateStats, formatLatencyMs, formatCount, formatPercent } = kit;
 
   if (
@@ -289,7 +289,7 @@ export default async function render(ctx) {
     return;
   }
 
-  const detailHref = (instance) => href.plugin(job, "node_detail", instance);
+  const detailHref = (instance) => hrefTo("node_detail", instance);
   const hosts = hostRowsFromUp(upRows, detailHref);
 
   ctx.page({

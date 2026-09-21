@@ -4,7 +4,7 @@
 
 /**
  * ZooKeeper PromQL + series colors for Observe dashboard plugins.
- * Shared lib module (kind: lib) — not listed on the Monitoring hub.
+ * Shared lib module (kind: lib) — not listed on the Dashboards hub.
  */
 
 export const meta = { title: "ZooKeeper metrics", kind: "lib" };
