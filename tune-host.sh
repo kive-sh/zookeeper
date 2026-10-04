@@ -2,13 +2,14 @@
 # Idempotent host OS tuning for kive ZooKeeper workers.
 # vm.overcommit_memory is host-wide; set vars/bucket vm_overcommit_memory in
 # workspace/bucket.conf (default 2). Use 0 on shared test/accept VMs.
+# THP=never is applied by the Quadlet unit ExecStartPre (runs on boot too).
 # Does not reserve static hugepages (JVM heap is sized from kive memory reservation).
 set -euo pipefail
 
 SYSCTL_DROPIN="/etc/sysctl.d/99-kive-zookeeper.conf"
 LIMITS_DROPIN="/etc/security/limits.d/99-kive-zookeeper.conf"
-THP_SCRIPT="/usr/local/lib/kive/zookeeper-thp.sh"
-THP_SERVICE="/etc/systemd/system/kive-zookeeper-thp.service"
+LEGACY_THP_SCRIPT="/usr/local/lib/kive/zookeeper-thp.sh"
+LEGACY_THP_SERVICE="/etc/systemd/system/kive-zookeeper-thp.service"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ENV_FILE="${SCRIPT_DIR}/tune-host.env"
 
@@ -41,56 +42,17 @@ if [ "${OVERCOMMIT_RATIO}" -lt 1 ]; then
   exit 1
 fi
 
-apply_thp() {
-  local base enabled defrag
-  for base in /sys/kernel/mm/transparent_hugepage /sys/kernel/mm/redhat_transparent_hugepage; do
-    enabled="${base}/enabled"
-    defrag="${base}/defrag"
-    if [ -w "${enabled}" ]; then
-      echo never > "${enabled}" || true
-      echo "tune-host: THP enabled=$(cat "${enabled}" 2>/dev/null || true)"
-    fi
-    if [ -w "${defrag}" ]; then
-      echo never > "${defrag}" || true
-      echo "tune-host: THP defrag=$(cat "${defrag}" 2>/dev/null || true)"
-    fi
-  done
-}
-
-install_thp_persistence() {
-  mkdir -p "$(dirname "${THP_SCRIPT}")"
-  cat > "${THP_SCRIPT}" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-for base in /sys/kernel/mm/transparent_hugepage /sys/kernel/mm/redhat_transparent_hugepage; do
-  [ -w "${base}/enabled" ] && echo never > "${base}/enabled" || true
-  [ -w "${base}/defrag" ] && echo never > "${base}/defrag" || true
-done
-EOF
-  chmod 0755 "${THP_SCRIPT}"
-
-  if command -v systemctl >/dev/null 2>&1 && [ -d /etc/systemd/system ]; then
-    cat > "${THP_SERVICE}" <<EOF
-[Unit]
-Description=Disable Transparent Huge Pages for kive ZooKeeper
-After=local-fs.target
-DefaultDependencies=no
-
-[Service]
-Type=oneshot
-ExecStart=${THP_SCRIPT}
-RemainAfterExit=yes
-
-[Install]
-WantedBy=multi-user.target
-EOF
-    systemctl daemon-reload >/dev/null 2>&1 || true
-    systemctl enable --now kive-zookeeper-thp.service >/dev/null 2>&1 || true
-    echo "tune-host: installed systemd oneshot kive-zookeeper-thp.service"
-  else
-    echo "tune-host: no systemd; THP will be reapplied on each make start"
-  fi
-}
+# Previous deploys enabled a host-wide oneshot. Drop it; do not rmdir
+# /usr/local/lib/kive (postgres may still own files there).
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl disable --now kive-zookeeper-thp.service >/dev/null 2>&1 || true
+fi
+rm -f "${LEGACY_THP_SERVICE}" \
+  /etc/systemd/system/multi-user.target.wants/kive-zookeeper-thp.service \
+  "${LEGACY_THP_SCRIPT}"
+if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+  systemctl daemon-reload >/dev/null 2>&1 || true
+fi
 
 cat > "${SYSCTL_DROPIN}" <<EOF
 # kive zookeeper — worker VM/FS tuning
@@ -121,8 +83,5 @@ cat > "${LIMITS_DROPIN}" <<'EOF'
 * hard nproc 65536
 EOF
 echo "tune-host: wrote ${LIMITS_DROPIN}"
-
-apply_thp
-install_thp_persistence
 
 echo "tune-host: done (swappiness=$(sysctl -n vm.swappiness 2>/dev/null || echo '?') overcommit=$(sysctl -n vm.overcommit_memory 2>/dev/null || echo '?') configured=${OVERCOMMIT_MEMORY}/${OVERCOMMIT_RATIO})"

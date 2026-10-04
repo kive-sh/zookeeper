@@ -2,17 +2,17 @@
 
 Apache ZooKeeper 3.9 ensemble with TLS-only client and quorum ports. Suitable as Patroni's DCS.
 
-**Version:** 1.1.12
+**Version:** 1.1.13
 
 Image: `<image_registry>/zookeeper:3.9.5-golden1` (runs as uid/gid 1000).
 `latest` is published as a convenience alias but is not used for deployment.
 Images are published by the zi3a7k image_factory bucket and also to GHCR on
 pushes to `main` / `v*` tags. Set `image_registry` in `workspace/bucket.conf`
-(this workspace uses `192.168.1.195:30000/kive`); when unset, compose defaults
+(this workspace uses `192.168.1.195:30000/kive`); when unset, kube.yml defaults
 to `ghcr.io/kive-sh`.
 
 ```bash
-docker pull ghcr.io/kive-sh/zookeeper:3.9.5-golden1
+podman pull ghcr.io/kive-sh/zookeeper:3.9.5-golden1
 ```
 
 
@@ -24,7 +24,7 @@ kive job create zookeeper --job-template=zookeeper
 kive job create zk --job-template=zookeeper
 ```
 
-Sources use `[[job_name]]` / `.bt` so ports, KV paths, selectors, and compose
+Sources use `[[job_name]]` / `.bt` so ports, KV paths, selectors, and container
 names follow the job folder name.
 
 Label workers with the **job folder name** (default selector):
@@ -57,14 +57,14 @@ the same change.
 | Area | What | Source / formula |
 |------|------|------------------|
 | **Memory budget** | Cgroup + JVM from RAM available to ZK `$M` | `[zookeeper] memory` in `bucket.jobs.conf` → KV `memory` (MB). OS/coroot are already excluded |
-| **CPU budget** | Compose `cpu_shares` from kive reservation | `[zookeeper] cpu` → KV `cpu` (MHz) → `clamp(2, 262144, mhz)`. No CFS quota |
-| **mem_limit** | Hard cgroup ceil | `$M` (= KV `memory`) |
-| **mem_reservation** | Soft reserve | `min_memory_mb` |
+| **CPU budget** | CPU request millicores from kive reservation | `[zookeeper] cpu` → KV `cpu` (MHz) → `clamp(2, 262144, mhz)`. No CFS quota |
+| **memory limit** | Hard cgroup ceil | `$M` (= KV `memory`) |
+| **memory request** | Soft reserve | `min_memory_mb` |
 | **JVM heap** | 50% of `$M` for heap; remainder Netty/native | `max(256, min(⌊$M/2⌋, 4096))` |
 | **maxClientCnxns** | Scale sessions with available RAM | `clamp(60, 200, ⌊$M/32⌋)` |
-| **cpu_shares** | Contention weight (not a cap) | `clamp(2, 262144, cpu_mhz)` |
+| **CPU request** | Placement millicores (not a cap) | `clamp(2, 262144, cpu_mhz)` |
 | **ulimits** | Avoid FD / process exhaustion | nofile/nproc 65536 |
-| **restart / grace** | Survive host restarts; clean stop | `restart: unless-stopped`, `init: true`, `stop_grace_period: 30s`; `make stop` uses `compose down -t 30` |
+| **restart / grace** | Survive host restarts; clean stop | Quadlet `Restart=always`, `init: true`, 30s grace; `make stop` uses `systemctl stop` |
 | **AdminServer** | No unauthenticated `:8080` on host net | `admin.enableServer=false` |
 | **Scrape** | Keep Prometheus `up` intact (RE2-safe) | Marker label skips `up` / `zookeeper_*`; no `(?!…)` |
 | **plan_order** | Safe bootstrap / rolling | Fail-closed; leader last when upgrading |
@@ -73,7 +73,7 @@ the same change.
 | **Image** | Golden registry image | `<image_registry>/zookeeper:3.9.5-golden1` |
 | **Host OS** | Dedicated-worker sysctl / limits / THP | `tune-host.sh` on `make start`/`restart` |
 
-**Recommended reservation** — `[zookeeper] memory` is the RAM **available to ZooKeeper**, not whole VM RAM (OS/coroot are already excluded). Both **memory** and **cpu** come from kive (`bucket.jobs.conf` → build → `kive/job/zookeeper/{memory,cpu}`). `cpu` is placement plus compose `cpu_shares`; it is **not** a Docker CFS quota. Do not hardcode limits in compose outside those KV values. This job does **not** subtract a host slice from `$M`.
+**Recommended reservation** — `[zookeeper] memory` is the RAM **available to ZooKeeper**, not whole VM RAM (OS/coroot are already excluded). Both **memory** and **cpu** come from kive (`bucket.jobs.conf` → build → `kive/job/zookeeper/{memory,cpu}`). `cpu` is placement plus a CPU request in millicores; it is **not** a Podman CFS quota. Podman kube play does not apply `cpu-shares` from that request. Do not hardcode limits in kube.yml outside those KV values. This job does **not** subtract a host slice from `$M`.
 
 ```toml
 [zookeeper]
@@ -82,7 +82,7 @@ cpu = "1200 mhz"
 ```
 
 `memory` must sit within manifesto bounds (`512 mb`–`8192 mb`). At `$M=1024`:
-heap 512 MB, 512 MB left for Netty/direct/native inside `mem_limit`. At `$M=8192`
+heap 512 MB, 512 MB left for Netty/direct/native inside the memory limit. At `$M=8192`
 heap caps at 4 GB. Raising either value requires `kive build && kive deploy --jobs zookeeper` so templates re-render.
 
 ## Resources
@@ -98,20 +98,24 @@ heap caps at 4 GB. Raising either value requires `kive build && kive deploy --jo
 
 ### Container
 
-Compose (`docker-compose.yml.tpl.bt`) pins resources to `$M` (plain Compose
-ignores Swarm-only `deploy.resources`):
+The Quadlet unit (`job.kube.tpl.bt`) plays `kube.yml.tpl.bt` and pins resources
+to `$M`. There is no CPU limit (no CFS quota).
+
+Workers start this job with systemd via a Quadlet `.kube` file (`make start`
+installs `/etc/containers/systemd/<bucket_id>-<job>.kube` and restarts
+`<bucket_id>-<job>.service`). Podman must already be running on the worker.
 
 | Setting | Value |
 |---------|-------|
-| `mem_limit` / deploy limits | `$M` |
-| `mem_reservation` | `min_memory_mb` |
-| `cpu_shares` | `clamp(2, 262144, cpu_mhz)` |
+| memory limit | `$M` |
+| memory request | `min_memory_mb` |
+| CPU request | `clamp(2, 262144, cpu_mhz)` millicores |
 | `JVMFLAGS` `-Xms/-Xmx` | `max(256, min(⌊$M/2⌋, 4096))` |
 | `ulimits` | nofile/nproc 65536 |
-| `restart` | `unless-stopped` |
+| restart | Quadlet `Restart=always` |
 | `init` | `true` |
-| `stop_grace_period` | 30s; `make stop` uses `compose down -t 30` |
-| `network_mode` | `host` |
+| stop grace | 30s; `make stop` uses `systemctl stop` |
+| network | `hostNetwork` |
 
 ### Ensemble / security
 
@@ -126,7 +130,7 @@ ignores Swarm-only `deploy.resources`):
 
 ## Host OS tuning
 
-`make start` / `make restart` run `tune-host.sh` as root before compose up.
+`make start` / `make restart` run `tune-host.sh` as root before the Quadlet unit starts.
 `vm.overcommit_memory` is **host-wide** (affects every process on the VM).
 
 Configure it in `workspace/bucket.conf` → `vars/bucket` (both ZooKeeper and
@@ -150,7 +154,7 @@ vm_overcommit_memory = "0"
 | `vm.overcommit_memory` | `vars/bucket` `vm_overcommit_memory` (default **2**) | `2` dedicated; use **0** on shared test/accept VMs |
 | `vm.overcommit_ratio` | `vars/bucket` `vm_overcommit_ratio` (default **80**) | Cap commit charge when mode is `2` |
 | `fs.file-max` / `fs.aio-max-nr` | raised | Headroom for connections / async I/O |
-| Transparent Huge Pages | `never` | Avoid latency spikes; persisted via systemd oneshot when available |
+| Transparent Huge Pages | `never` | Avoid latency spikes; Quadlet `ExecStartPre` (runs on boot too) |
 | `/etc/security/limits.d/99-kive-zookeeper.conf` | nofile/nproc 65536 | Host login/process ceilings |
 
 **Not applied:** static hugepage reservation (JVM heap comes from kive `$M`).
@@ -160,7 +164,7 @@ Verify on a worker after deploy:
 ```bash
 sysctl vm.swappiness vm.overcommit_memory vm.dirty_ratio
 cat /sys/kernel/mm/transparent_hugepage/enabled
-sudo docker exec "$(sudo docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" bash -c 'ulimit -n'
+sudo podman exec "$(sudo podman ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" bash -c 'ulimit -n'
 ```
 
 ## Ports
@@ -249,7 +253,7 @@ Ordering failures **block** deploy (fail-closed).
 
 ## Operations
 
-SELinux hosts need `:z` on Docker **bind** mounts for `./certs`, `./data`, and config files (already set). Snapshots and transaction logs live in job `./data` (`dataDir=/data`). Process logs go to stderr (`docker logs`). TLS uses `./certs` (`quorum.pem` + `ca-trust.crt`). `make start` / `restart` **force-recreate** so a deploy rsync that replaces those dirs cannot leave mounts on deleted inodes.
+SELinux hosts need `container_file_t` on `./certs`, `./data`, and config files (`make start` runs `chcon`; kube play also relabels hostPath `:z`). Snapshots and transaction logs live in job `./data` (`dataDir=/data`). Process logs go to journald. TLS uses `./certs` (`quorum.pem` + `ca-trust.crt`). `make start` / `restart` restart the Quadlet unit so a deploy rsync that replaces those dirs cannot leave mounts on deleted inodes.
 
 Never restart a majority of nodes at once.
 
@@ -260,10 +264,10 @@ Never restart a majority of nodes at once.
 | No quorum / no leader | `hook_cluster_status`; metrics `up`; runbook `zookeeper_quorum_at_risk` |
 | `Mode=looking` forever / health stuck on first node | Ensure `max_concurrent_starts: 0`; start all members before expecting quorum |
 | Heap pressure | Raise `memory` reservation; runbook `zookeeper_jvm_memory_high` |
-| OOM / cgroup kill | Confirm `$M` is RAM available to ZK; `mem_limit=$M` covers heap (50%) + native |
+| OOM / cgroup kill | Confirm `$M` is RAM available to ZK; the pod memory limit `$M` covers heap (50%) + native |
 | Alerts never fire on scrape | Ensure scrape leaves `up` un-prefixed |
 | Netty `zkServer is null` NPE spam | Something plain-TCP’d the TLS client port — use metrics HTTP + mTLS `srvr` only |
-| `KeyManagerException` / `NoSuchFileException: …/quorum.pem` | Bind mount orphaned (`mountinfo` shows `…//deleted`) after rsync replaced `./certs` or `./data` under a live container. `make start` force-recreates. Check: `docker exec "$(docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" cat /proc/1/mountinfo \| grep deleted` |
+| `KeyManagerException` / `NoSuchFileException: …/quorum.pem` | Bind mount orphaned (`mountinfo` shows `…//deleted`) after rsync replaced `./certs` or `./data` under a live container. `make start` restarts the Quadlet unit. Check: `podman exec "$(podman ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" cat /proc/1/mountinfo \| grep deleted` |
 
 ## Related
 

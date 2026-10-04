@@ -13,7 +13,7 @@ Brief leadership change is normal during rolling restarts. Unexpected elections 
 ```bash
 kive job_command zookeeper command_cluster_status
 kive job_command postgres16 command_cluster_status
-docker logs "$(docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" --tail 100
+podman logs "$(podman ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" --tail 100
 ```
 
 ## Remediation

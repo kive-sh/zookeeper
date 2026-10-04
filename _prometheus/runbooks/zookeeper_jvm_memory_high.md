@@ -7,7 +7,7 @@
 ## Diagnosis
 
 ```bash
-docker logs "$(docker ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" --tail 50 | grep -i gc
+podman logs "$(podman ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" --tail 50 | grep -i gc
 curl -s http://127.0.0.1:<zookeeper_port_metrics>/metrics | grep jvm_memory
 ```
 
@@ -17,6 +17,6 @@ cgroup is for Netty/direct/native. `$M` is not whole VM RAM (OS/coroot are alrea
 
 ## Remediation
 
-1. Raise `[zookeeper] memory` in `bucket.jobs.conf` (then `kive build && kive deploy --jobs zookeeper`) so both `mem_limit` and `-Xmx` re-render
+1. Raise `[zookeeper] memory` in `bucket.jobs.conf` (then `kive build && kive deploy --jobs zookeeper`) so both the pod memory limit and `-Xmx` re-render
 2. Reduce znode/watch growth or client session churn
 3. Restart during a maintenance window if heap is exhausted

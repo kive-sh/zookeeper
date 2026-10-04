@@ -1,0 +1,76 @@
+.PHONY: start stop restart status fix-certs-perms tune-host drop-compose require-systemd install-unit
+
+PREFIX := [[bucket_id]]
+JOB := [[job_name]]
+KUBE_SRC := $(firstword $(wildcard *.kube))
+KUBE := $(JOB).kube
+UNIT_FILE := $(PREFIX)-$(KUBE)
+KUBE_DST := /etc/containers/systemd/$(UNIT_FILE)
+YAML_SRC := kube.yml
+UNIT := $(UNIT_FILE:.kube=.service)
+LEGACY := /etc/containers/systemd/$(notdir $(KUBE_SRC))
+LEGACY_UNIT := $(notdir $(KUBE_SRC:.kube=.service))
+COMPOSE_CTR := $(PREFIX)-$(JOB)
+
+ZOOKEEPER_UID := 1000
+
+tune-host:
+	@chmod 0755 ./tune-host.sh
+	@./tune-host.sh
+
+# ZooKeeper PEM keystore needs cert+key in one file; kive stages them separately.
+# Image runs as uid 1000 — pem/key/data must be owned by that user.
+# hostPath is relabeled :z on kube play.
+fix-certs-perms:
+	@mkdir -p ./data
+	@if [ ! -d ./certs ]; then echo "missing ./certs" >&2; exit 1; fi
+	@test -f ./certs/quorum.crt && test -f ./certs/quorum.key && test -f ./certs/ca-trust.crt
+	@cat ./certs/quorum.crt ./certs/quorum.key > ./certs/quorum.pem
+	@chmod 0644 ./certs/*.crt 2>/dev/null || true
+	@chmod 0600 ./certs/quorum.key ./certs/quorum.pem 2>/dev/null || true
+	@chown -R $(ZOOKEEPER_UID):$(ZOOKEEPER_UID) ./certs ./data 2>/dev/null || true
+	@rm -rf ./logs 2>/dev/null || true
+	@if [ -d /sys/fs/selinux ] && command -v chcon >/dev/null; then \
+		chcon -R -t container_file_t -l s0 ./certs ./data || true; \
+		chcon -t container_file_t -l s0 ./entrypoint.sh ./zoo.cfg ./logback.xml ./kube.yml 2>/dev/null || true; \
+	fi
+
+drop-compose:
+	@if command -v docker >/dev/null 2>&1; then \
+		docker rm -f $(COMPOSE_CTR) >/dev/null 2>&1 || true; \
+		if [ -f docker-compose.yml ]; then docker compose down --remove-orphans -t 5 >/dev/null 2>&1 || true; fi; \
+	fi
+
+require-systemd:
+	@test -d /run/systemd/system || { echo "systemd is required to run [[job_name]]" >&2; exit 1; }
+	@command -v systemctl >/dev/null || { echo "systemctl is required to run [[job_name]]" >&2; exit 1; }
+
+install-unit: require-systemd
+	@test -n "$(KUBE_SRC)" || { echo "missing rendered *.kube (kive must render job.kube.tpl.bt)" >&2; exit 1; }
+	@test -f "$(YAML_SRC)" || { echo "missing rendered kube.yml (kive must render kube.yml.tpl.bt)" >&2; exit 1; }
+	mkdir -p /etc/containers/systemd
+	@if [ -f "$(LEGACY)" ] && [ "$(LEGACY)" != "$(KUBE_DST)" ]; then \
+		systemctl stop "$(LEGACY_UNIT)" || true; \
+		rm -f "$(LEGACY)"; \
+	fi
+	rm -f /etc/systemd/system/$(UNIT) /etc/systemd/system/$(LEGACY_UNIT)
+	cp "$(KUBE_SRC)" "$(KUBE_DST)"
+	systemctl daemon-reload
+
+# Always restart: deploy rsync can replace ./data or ./certs under a
+# running container, leaving mounts on deleted inodes (`…//deleted`).
+start: tune-host fix-certs-perms drop-compose install-unit
+	systemctl restart "$(UNIT)" || { journalctl -u "$(UNIT)" -n 80 --no-pager >&2; exit 1; }
+
+stop: require-systemd
+	@if [ -n "$(KUBE)" ] && [ -f "$(KUBE_DST)" ]; then \
+		systemctl stop "$(UNIT)" || true; \
+		rm -f "$(KUBE_DST)"; \
+		systemctl daemon-reload; \
+	fi
+
+restart: start
+
+status: require-systemd
+	@test -n "$(KUBE_SRC)" || { echo "missing rendered *.kube" >&2; exit 1; }
+	systemctl status "$(UNIT)" --no-pager

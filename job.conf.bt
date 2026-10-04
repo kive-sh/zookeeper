@@ -1,4 +1,4 @@
-version("1.1.12")
+version("1.1.13")
 description("Apache ZooKeeper ensemble (TLS client + quorum) for Patroni DCS")
 selectors("[[job_name]]")
 max_concurrent_starts(0)

@@ -1,0 +1,100 @@
+{{- /* $M = RAM available to ZooKeeper (kive/job/<job>/memory MB). OS/coroot
+      already excluded. Memory limit = $M.
+      Heap = max(256, min($M/2, 4096)) — 50% of $M, cap 4g for GC pauses.
+      CPU: requests only (no CFS quota).
+      Host paths use .JobPath (job directory). */ -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
+{{- $heapMB := max 256 (min (div $memMB 2) 4096) -}}
+{{- $heap := printf "%dm" $heapMB -}}
+{{- if ge $heapMB 1024 -}}{{- $heap = printf "%dg" (div $heapMB 1024) -}}{{- end -}}
+{{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
+{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
+{{- $cpuShares := max 2 (min 262144 $cpuMHz) -}}
+{{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry") -}}
+{{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
+{{- $image := printf "%s/zookeeper:3.9.5-golden1" $imageRegistry -}}
+{{- $metricsPort := get "kive/bucket" "[[job_name]]_port_metrics" -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: [[bucket_id]]-[[job_name]]-pod
+  labels:
+    kive.bucket: "{{ .BucketID }}"
+    kive.job: "{{ .Job }}"
+    kive.allocation: "{{ .AllocationID }}"
+  annotations:
+    io.podman.annotations.init/[[bucket_id]]-[[job_name]]: "true"
+    io.podman.annotations.ulimit: "nofile=65536:65536,nproc=65536:65536"
+spec:
+  # Bind on the host. hostPort+CNI is DNAT'd onto podman1, then dropped by
+  # Docker's FORWARD policy on this worker.
+  hostNetwork: true
+  hostname: "{{ .WorkerIP }}"
+  restartPolicy: Always
+  terminationGracePeriodSeconds: 30
+  containers:
+    - name: [[bucket_id]]-[[job_name]]
+      image: {{ $image }}
+      imagePullPolicy: Always
+      command:
+        - /bin/bash
+        - /conf/entrypoint.sh
+      env:
+        - name: ZOO_MY_ID
+          value: "{{ add (int (get (printf "kive/job/[[job_name]]/worker/%s" .WorkerIP) "[[job_name]]_allocation_index")) 1 }}"
+        - name: ZOO_DATA_DIR
+          value: /data
+        - name: ZOO_DATA_LOG_DIR
+          value: /data
+        - name: JVMFLAGS
+          value: "-Xms{{ $heap }} -Xmx{{ $heap }}"
+        - name: ZOO_METRICS_PROVIDER_CLASS_NAME
+          value: org.apache.zookeeper.metrics.prometheus.PrometheusMetricsProvider
+        - name: ZOO_4LW_COMMANDS_WHITELIST
+          value: "srvr,stat,mntr,conf,ruok"
+      resources:
+        limits:
+          memory: {{ $memMB }}Mi
+        requests:
+          memory: {{ $minMemMB }}Mi
+          cpu: {{ $cpuShares }}m
+      ports:
+        - name: metrics
+          containerPort: {{ $metricsPort }}
+          protocol: TCP
+      volumeMounts:
+        - name: entrypoint
+          mountPath: /conf/entrypoint.sh
+          readOnly: true
+        - name: zoocfg
+          mountPath: /conf/zoo.cfg
+          readOnly: true
+        - name: logback
+          mountPath: /conf/logback.xml
+          readOnly: true
+        - name: certs
+          mountPath: /conf/certs
+          readOnly: true
+        - name: data
+          mountPath: /data
+  volumes:
+    - name: entrypoint
+      hostPath:
+        path: {{ .JobPath }}/entrypoint.sh
+        type: File
+    - name: zoocfg
+      hostPath:
+        path: {{ .JobPath }}/zoo.cfg
+        type: File
+    - name: logback
+      hostPath:
+        path: {{ .JobPath }}/logback.xml
+        type: File
+    - name: certs
+      hostPath:
+        path: {{ .JobPath }}/certs
+        type: Directory
+    - name: data
+      hostPath:
+        path: {{ .JobPath }}/data
+        type: DirectoryOrCreate
