@@ -7,8 +7,8 @@ After=network-online.target
 [Kube]
 Yaml={{ .JobPath }}/kube.yml
 SetWorkingDirectory=yaml
-AutoUpdate=registry
-LogDriver=journald
+AutoUpdate=local
+LogDriver=json-file
 PodmanArgs=--no-pod-prefix
 
 [Service]

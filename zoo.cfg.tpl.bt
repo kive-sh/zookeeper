@@ -6,7 +6,9 @@ tickTime=2000
 initLimit=10
 syncLimit=5
 dataDir=/data
-# Transaction logs share ./data (no separate ./logs). Process logs go to stderr.
+dataLogDir=/logs
+# Snapshots in ./data; transaction logs in ./logs (kive rsync-protects both).
+# Process logs go to stderr (json-file).
 secureClientPort={{ get "kive/bucket" "[[job_name]]_port_client" }}
 4lw.commands.whitelist=srvr,stat,mntr,ruok,conf
 maxClientCnxns={{ $maxCnxns }}
@@ -33,13 +35,16 @@ ssl.quorum.keyStore.type=PEM
 ssl.quorum.trustStore.location=/conf/certs/ca-trust.crt
 ssl.quorum.trustStore.type=PEM
 ssl.quorum.clientAuth=need
-ssl.quorum.hostnameVerification=false
+ssl.quorum.hostnameVerification=true
 ssl.keyStore.location=/conf/certs/quorum.pem
 ssl.keyStore.type=PEM
 ssl.trustStore.location=/conf/certs/ca-trust.crt
 ssl.trustStore.type=PEM
 ssl.clientAuth=need
-ssl.hostnameVerification=false
+ssl.hostnameVerification=true
+# Server-side client hostname checks hit JDK
+# "Endpoint Identification Algorithm HTTPS is not supported on the server side"
+# and break kive's mTLS 4lw health probe. Quorum still verifies peer hostnames.
 ssl.clientHostnameVerification=false
 # Allow TLS 1.2+ so kive CLI hooks on macOS (LibreSSL Python) can speak 4lw.
 ssl.protocol=TLSv1.2

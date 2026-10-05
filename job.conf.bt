@@ -1,4 +1,4 @@
-version("1.1.13")
+version("1.2.0")
 description("Apache ZooKeeper ensemble (TLS client + quorum) for Patroni DCS")
 selectors("[[job_name]]")
 max_concurrent_starts(0)
@@ -17,6 +17,13 @@ resources {
 health_check {
   timeout_seconds(5);
   wait { attempts(60); interval_seconds(2); };
+  liveness {
+    # job.conf.bt is transpiled without catalog bucket_id at health_check
+    # time, so [[bucket_id]]-job becomes -job and systemctl treats -k as a flag.
+    ssh {
+      command("test -n \"$(systemctl list-units --type=service --state=active --no-legend --plain -- '*-[[job_name]].service')\"");
+    };
+  };
   readiness {
     http {
       port("[[job_name]]_port_metrics");
