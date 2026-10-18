@@ -8,7 +8,6 @@
 
 import {
   ENSEMBLE_STATS,
-  ZK_JOB,
   connExpr,
   heapPctExpr,
   latencyExpr,
@@ -269,7 +268,8 @@ function bindEnsembleTable(root, { onNavigate, setLiveText, formatLatencyMs, for
 }
 
 export default async function render(ctx) {
-  const { job = ZK_JOB, root, prom, kit, navigate, hrefTo } = ctx;
+  const { job, root, prom, kit, navigate, hrefTo } = ctx;
+  if (!job) throw new Error("dashboard job is required");
   const { esc, setLiveText, statsRowHtml, updateStats, formatLatencyMs, formatCount, formatPercent } = kit;
 
   if (

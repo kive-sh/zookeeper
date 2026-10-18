@@ -9,7 +9,6 @@
 
 export const meta = { title: "ZooKeeper metrics", kind: "lib" };
 
-export const ZK_JOB = "zookeeper";
 export const RATE_WINDOW = "1m";
 export const ELECTION_WINDOW = "5m";
 
@@ -17,11 +16,12 @@ export function escInstance(instance) {
   return String(instance).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
-export function jobSel(job = ZK_JOB) {
+export function jobSel(job) {
+  if (!job) throw new Error("dashboard job is required");
   return `kive_job="${String(job).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
-export function instanceSel(instance, job = ZK_JOB) {
+export function instanceSel(instance, job) {
   return `instance="${escInstance(instance)}",${jobSel(job)}`;
 }
 
@@ -45,57 +45,57 @@ export function stripPort(instance) {
   return String(instance || "").split(":")[0] || String(instance || "");
 }
 
-export function upExpr(job = ZK_JOB) {
+export function upExpr(job) {
   return `up{${jobSel(job)}}`;
 }
 
 /** Presence of zookeeper_synced_followers means this instance is the leader. */
-export function leaderExpr(job = ZK_JOB) {
+export function leaderExpr(job) {
   return `zookeeper_synced_followers{${jobSel(job)}}`;
 }
 
-export function latencyExpr(job = ZK_JOB) {
+export function latencyExpr(job) {
   return `zookeeper_avg_latency{${jobSel(job)}}`;
 }
 
-export function connExpr(job = ZK_JOB) {
+export function connExpr(job) {
   return `zookeeper_num_alive_connections{${jobSel(job)}}`;
 }
 
-export function heapPctExpr(job = ZK_JOB) {
+export function heapPctExpr(job) {
   const j = jobSel(job);
   return `zookeeper_jvm_memory_bytes_used{${j}} / zookeeper_jvm_memory_bytes_max{${j},area="heap"} * 100`;
 }
 
-export function znodeExpr(job = ZK_JOB) {
+export function znodeExpr(job) {
   return `zookeeper_znode_count{${jobSel(job)}}`;
 }
 
-export function watchExpr(job = ZK_JOB) {
+export function watchExpr(job) {
   return `zookeeper_watch_count{${jobSel(job)}}`;
 }
 
-export function openFdsExpr(job = ZK_JOB) {
+export function openFdsExpr(job) {
   return `zookeeper_open_file_descriptor_count{${jobSel(job)}}`;
 }
 
-export function electionsExpr(job = ZK_JOB) {
+export function electionsExpr(job) {
   return `increase(zookeeper_election_time_count{${jobSel(job)}}[${ELECTION_WINDOW}])`;
 }
 
-export function dataSizeExpr(job = ZK_JOB) {
+export function dataSizeExpr(job) {
   return `zookeeper_approximate_data_size{${jobSel(job)}}`;
 }
 
-export function outstandingExpr(job = ZK_JOB) {
+export function outstandingExpr(job) {
   return `zookeeper_outstanding_requests{${jobSel(job)}}`;
 }
 
-export function pendingSyncsExpr(job = ZK_JOB) {
+export function pendingSyncsExpr(job) {
   return `zookeeper_pending_syncs{${jobSel(job)}}`;
 }
 
-export function ephemeralsExpr(job = ZK_JOB) {
+export function ephemeralsExpr(job) {
   const j = jobSel(job);
   return `zookeeper_ephemerals_count{${j}} or zookeeper_ephemeral_count{${j}}`;
 }

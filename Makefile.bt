@@ -1,4 +1,4 @@
-.PHONY: start stop restart status fix-certs-perms tune-host drop-compose require-systemd install-unit metrics-acl
+.PHONY: start stop restart reload status fix-certs-perms tune-host drop-compose require-systemd install-unit metrics-acl
 
 PREFIX := [[bucket_id]]
 JOB := [[job_name]]
@@ -112,6 +112,18 @@ stop: require-systemd
 		set -a; . ./metrics-acl.env; set +a; \
 		nft delete table inet "$$METRICS_ACL_TABLE" >/dev/null 2>&1 || true; \
 	fi
+
+# Cert-only deploy. The cert rsync deletes quorum.pem (it is not staged).
+# Recreate it immediately, then wait until the client port presents it.
+# Do not restart the unit.
+reload: fix-certs-perms
+	@state=$$(systemctl show -p ActiveState --value "$(UNIT)" 2>/dev/null || true); \
+	[ "$$state" = active ] || { echo "reload: $(UNIT) is not active ($${state:-missing})" >&2; exit 1; }; \
+	command -v python3 >/dev/null || { echo "reload: python3 is required" >&2; exit 1; }; \
+	port=$$(awk -F= '/^secureClientPort=/{print $$2; exit}' zoo.cfg); \
+	[ -n "$$port" ] || { echo "reload: missing secureClientPort in zoo.cfg" >&2; exit 1; }; \
+	chmod 0755 ./reload-cert.py; \
+	PORT="$$port" python3 ./reload-cert.py
 
 restart: start
 

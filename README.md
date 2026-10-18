@@ -2,7 +2,7 @@
 
 Apache ZooKeeper 3.9 ensemble with TLS-only client and quorum ports. Suitable as Patroni's DCS.
 
-**Version:** 1.1.13
+**Version:** 1.2.1
 
 Image: `<image_registry>/zookeeper:3.9.5-golden1` (runs as uid/gid 1000).
 `latest` is published as a convenience alias but is not used for deployment.
@@ -68,7 +68,7 @@ the same change.
 | **AdminServer** | No unauthenticated `:8080` on host net | `admin.enableServer=false` |
 | **Scrape** | Keep Prometheus `up` intact (RE2-safe) | Marker label skips `up` / `zookeeper_*`; no `(?!…)` |
 | **plan_order** | Safe bootstrap / rolling | Fail-closed; leader last when upgrading |
-| **Health** | Every allocation: local Mode + ensemble majority + one leader | `hook_health_check` |
+| **Health** | Ensemble: local Mode + majority + one leader. `standalone("true")`: local Mode `standalone` or `leader` | `hook_health_check` |
 | **Quorum alert** | Works for 3+ odd sizes | `count(up==1) < floor(count(up)/2)+1` |
 | **Image** | Golden registry image | `<image_registry>/zookeeper:3.9.5-golden1` |
 | **Host OS** | Dedicated-worker sysctl / limits / THP | `tune-host.sh` on `make start`/`restart` |
@@ -79,6 +79,16 @@ the same change.
 [zookeeper]
 memory = "1024 mb"    # available to ZK, not whole VM
 cpu = "1200 mhz"
+```
+
+Omit `standalone()` and this stays a 3-node ensemble. `standalone("true")` is one worker: ZooKeeper `standaloneEnabled=true`, health is local Mode `standalone` or `leader`, and plan order is that worker. More than one worker with the call set fails the template.
+
+```
+job zookeeper {
+  standalone("true");
+  memory("2 gb");
+  cpu("1200 mhz");
+}
 ```
 
 `memory` must sit within manifesto bounds (`512 mb`–`8192 mb`). At `$M=1024`:
@@ -94,7 +104,7 @@ heap caps at 4 GB. Raising either value requires `kive build && kive deploy --jo
 | Image | `<image_registry>/zookeeper:3.9.5-golden1` |
 | `max_concurrent_starts` | **0** (all new nodes at once — required for quorum) |
 | `max_concurrent_restarts` | **1** (rolling; never restart a majority together) |
-| `min_allocations_count` | 3 |
+| `min_allocations_count` | 3. Build accepts one allocation only when `standalone("true")` |
 
 ### Container
 
@@ -124,7 +134,7 @@ installs `/etc/containers/systemd/<bucket_id>-<job>.kube` and restarts
 | Client | TLS-only `secureClientPort` (no cleartext `clientPort`) |
 | Quorum | `sslQuorum=true`, `clientAuth=need` |
 | AdminServer | `admin.enableServer=false` |
-| Standalone / reconfig | disabled |
+| Standalone / reconfig | `standaloneEnabled=false` unless `standalone("true")`; `reconfigEnabled=false` |
 | 4lw whitelist | `srvr,stat,mntr,ruok,conf` |
 | Autopurge | retain 10 / every 1h |
 
@@ -182,7 +192,7 @@ sudo podman exec "$(sudo podman ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zo
 |------|-------|
 | `quorum` | PKCS#8; per-worker; used for client + quorum TLS |
 
-Deploy stages `quorum.crt`, `quorum.key`, and `ca-trust.crt`. `make fix-certs-perms` builds `./certs/quorum.pem` (cert+key). ZooKeeper reads `/conf/certs/quorum.pem` and `/conf/certs/ca-trust.crt`.
+Deploy stages `quorum.crt`, `quorum.key`, and `ca-trust.crt`. `make fix-certs-perms` builds `./certs/quorum.pem` (cert+key). ZooKeeper reads `/conf/certs/quorum.pem` and `/conf/certs/ca-trust.crt`. `sslQuorumReloadCertFiles` and `client.certReload` re-read those paths when the files change. A deploy that changes only files under `certs/` runs `make reload`: the cert rsync removes `quorum.pem` (it is not staged), and reload creates it again and waits until the client port presents `quorum.crt`. `make start` / `make restart` still restart the unit when anything else changes.
 
 Hostname verification is off (CN-only certs); leave as follow-up if SANs are added.
 
@@ -190,12 +200,13 @@ Hostname verification is off (CN-only certs); leave as follow-up if SANs are add
 
 | Hook | When | Description |
 |------|------|-------------|
-| `hook_plan_order` | pre_deploy | Bootstrap vs rolling order (fail-closed) |
+| `hook_plan_order` | pre_deploy, cli | Bootstrap vs rolling order (fail-closed) |
 | `hook_health_check` | readiness | Local Mode + ensemble majority + one leader (every allocation) |
 | `hook_cluster_status` | CLI | Leader/followers via 4lw `srvr` |
 
 ```bash
 kive hooks hook_cluster_status zookeeper
+kive hooks hook_plan_order zookeeper
 ```
 
 ## Health check
@@ -240,6 +251,12 @@ kive cat jobs   # this job should be deployment_seq 0 when postgres demands it
 kive deploy --jobs zookeeper,postgres
 ```
 
+Kit lifecycle (from kive-go, after `kit.test.conf`):
+
+```bash
+make test-kits KITS=zookeeper KIVE_KITS=/path/to/kive-sh
+```
+
 ### Rollout order
 
 | Scenario | Order |
@@ -247,13 +264,13 @@ kive deploy --jobs zookeeper,postgres
 | First bootstrap | All servers start together (`max_concurrent_starts: 0`); `server.1` first in order only when batching |
 | Rolling upgrade | Current leader **last**; one at a time |
 
-With `standaloneEnabled=false`, a single node stays `Mode=looking` forever. Starting one-at-a-time deadlocks health: peers never start until the first node is healthy, and the first node never becomes healthy without peers.
+With `standaloneEnabled=false`, a single node stays `Mode=looking` forever. Set `standalone("true")` for a one-worker dev bucket. Starting one-at-a-time deadlocks health: peers never start until the first node is healthy, and the first node never becomes healthy without peers.
 
 Ordering failures **block** deploy (fail-closed).
 
 ## Operations
 
-SELinux hosts need `container_file_t` on `./certs`, `./data`, `./logs`, and config files (`make start` runs `chcon`; kube play also relabels hostPath `:z`). Snapshots live in job `./data` (`dataDir=/data`); transaction logs in `./logs` (`dataLogDir=/logs`). Both directories are rsync-protected. Process logs go to the `json-file` driver (readable by the node agent). TLS uses `./certs` (`quorum.pem` + `ca-trust.crt`) with quorum hostname verification. Client-cert hostname checks stay off so kive's mTLS `srvr` probe can connect. `make start` / `restart` restart the Quadlet unit so a deploy rsync that replaces those dirs cannot leave mounts on deleted inodes.
+SELinux hosts need `container_file_t` on `./certs`, `./data`, `./logs`, and config files (`make start` runs `chcon`; kube play also relabels hostPath `:z`). Snapshots live in job `./data` (`dataDir=/data`); transaction logs in `./logs` (`dataLogDir=/logs`). Both directories are rsync-protected. Process logs go to the `json-file` driver (readable by the node agent). TLS uses `./certs` (`quorum.pem` + `ca-trust.crt`) with quorum hostname verification. Client-cert hostname checks stay off so kive's mTLS `srvr` probe can connect. `make start` / `restart` restart the Quadlet unit when a deploy changes more than `certs/`, so a rsync that replaces `./data` or `./logs` cannot leave those mounts on deleted inodes. A cert-only deploy runs `make reload` instead.
 
 Never restart a majority of nodes at once.
 
@@ -269,7 +286,7 @@ Never restart a majority of nodes at once.
 | OOM / cgroup kill | Confirm `$M` is RAM available to ZK; the pod memory limit `$M` covers heap (50%) + native |
 | Alerts never fire on scrape | Ensure scrape leaves `up` un-prefixed |
 | Netty `zkServer is null` NPE spam | Something plain-TCP’d the TLS client port — use metrics HTTP + mTLS `srvr` only |
-| `KeyManagerException` / `NoSuchFileException: …/quorum.pem` | Bind mount orphaned (`mountinfo` shows `…//deleted`) after rsync replaced `./certs` or `./data` under a live container. `make start` restarts the Quadlet unit. Check: `podman exec "$(podman ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" cat /proc/1/mountinfo \| grep deleted` |
+| `KeyManagerException` / `NoSuchFileException: …/quorum.pem` | A cert-only deploy deletes `quorum.pem` (it is not staged) and `make reload` creates it again. If `mountinfo` shows `…//deleted` on the certs directory, that directory mount was replaced — `make start` restarts the unit. Check: `podman exec "$(podman ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" cat /proc/1/mountinfo \| grep deleted` |
 
 ## Related
 

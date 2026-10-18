@@ -1,8 +1,10 @@
-version("1.2.0")
+version("1.2.1")
 description("Apache ZooKeeper ensemble (TLS client + quorum) for Patroni DCS")
+reload_globs("certs/**")
 selectors("[[job_name]]")
 max_concurrent_starts(0)
 max_concurrent_restarts(1)
+# Build accepts one allocation only when standalone("true").
 min_allocations_count(3)
 resources {
   memory { min("512 mb"); max("8192 mb"); };
@@ -46,5 +48,5 @@ hook hook_health_check {
   executed_on("readiness")
 }
 hook hook_plan_order {
-  executed_on("pre_deploy")
+  executed_on("pre_deploy", "cli")
 }

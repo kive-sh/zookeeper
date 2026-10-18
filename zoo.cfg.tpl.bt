@@ -1,4 +1,21 @@
-{{- /* $M = RAM available to ZooKeeper. maxClientCnxns = clamp(60, 200, $M/32). */ -}}
+{{- /* $M = RAM available to ZooKeeper. maxClientCnxns = clamp(60, 200, $M/32).
+      standalone("true") is one worker. Empty stays an ensemble of at least 3. */ -}}
+{{- $cfg := "vars/bucket/job/[[job_name]]" -}}
+{{- $standalone := lower (trim (getOptional $cfg "standalone")) -}}
+{{- if or (eq $standalone "") (eq $standalone "true") -}}
+{{- else -}}
+{{- get $cfg (printf "standalone_must_be_true_or_empty_not_%s" $standalone) -}}
+{{- end -}}
+{{- $workerCount := 0 -}}
+{{- range $ip := split (get "kive/job/[[job_name]]" "workers") "," -}}
+{{- if trim $ip -}}{{- $workerCount = add $workerCount 1 -}}{{- end -}}
+{{- end -}}
+{{- if and (eq $standalone "true") (gt $workerCount 1) -}}
+{{- get "kive/job/[[job_name]]" "standalone_allows_one_worker" -}}
+{{- end -}}
+{{- if and (ne $standalone "true") (gt $workerCount 0) (lt $workerCount 3) -}}
+{{- get "kive/job/[[job_name]]" "ensemble_needs_three_workers" -}}
+{{- end -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
 {{- $maxCnxns := min 200 (max 60 (div $memMB 32)) -}}
 # Rendered per allocation — ZooKeeper ensemble (Patroni DCS, etc.).
@@ -17,8 +34,8 @@ maxClientCnxns={{ $maxCnxns }}
 autopurge.snapRetainCount=10
 autopurge.purgeInterval=1
 
-# Disable standalone mode to ensure cluster quorum is always required
-standaloneEnabled=false
+# standalone("true") lets one worker become healthy. Otherwise quorum is required.
+standaloneEnabled={{ if eq $standalone "true" }}true{{ else }}false{{ end }}
 reconfigEnabled=false
 # Host networking would otherwise expose unauthenticated AdminServer on :8080.
 admin.enableServer=false
@@ -26,6 +43,10 @@ admin.enableServer=false
 # Quorum TLS (leader election + ZAB) and TLS-only client port.
 serverCnxnFactory=org.apache.zookeeper.server.NettyServerCnxnFactory
 sslQuorum=true
+# Re-read quorum and client keystores when the files change. make reload
+# recreates quorum.pem after the cert rsync; these watches pick up the new path.
+sslQuorumReloadCertFiles=true
+client.certReload=true
 leader.closeSocketAsync=true
 learner.closeSocketAsync=true
 # Quorum + client TLS material from the mounted certs folder (./certs → /conf/certs).

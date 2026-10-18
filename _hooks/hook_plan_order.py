@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pre_deploy: rollout order for first deploy vs rolling upgrade.
+"""pre_deploy and cli: rollout order for first deploy vs rolling upgrade.
 
   - First deploy (ensemble unreachable): server.1 first so quorum can form.
   - Rolling upgrade (ensemble running): followers first, ZooKeeper leader last.
@@ -16,12 +16,16 @@ import zookeeper_lib as zk
 
 
 def plan() -> None:
+    workers = zk.assert_layout()
+    if not workers:
+        raise RuntimeError(f"no workers in kive/job/{zk.job()}")
     if kive.allocation_ip() != zk.leader_ip():
         return
 
-    workers = zk.zookeeper_workers()
-    if not workers:
-        raise RuntimeError(f"no workers in kive/job/{zk.job()}")
+    if zk.standalone():
+        zk.log(f"rollout_order: standalone -> {workers}")
+        kive.put_rollout_order(workers).raise_for_status()
+        return
 
     leader = zk.active_leader_ip(workers) if zk.is_cluster_running(workers) else None
 

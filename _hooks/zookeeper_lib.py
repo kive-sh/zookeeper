@@ -32,6 +32,33 @@ def zookeeper_workers() -> list[str]:
     ]
 
 
+def standalone() -> bool:
+    """True only for bucket.jobs.conf standalone("true"). Empty stays an ensemble."""
+    try:
+        value = (get_kv_value(f"vars/bucket/job/{job()}", "standalone") or "").strip().lower()
+    except Exception:  # noqa: BLE001
+        value = ""
+    if value == "":
+        return False
+    if value == "true":
+        return True
+    raise RuntimeError(f"standalone {value!r} is invalid (want true or empty)")
+
+
+def assert_layout(workers: list[str] | None = None) -> list[str]:
+    """standalone("true") is one worker. An ensemble is at least three."""
+    workers = workers if workers is not None else zookeeper_workers()
+    if standalone():
+        if len(workers) != 1:
+            raise RuntimeError(
+                f"{job()} standalone allows one worker, got {len(workers)}"
+            )
+        return workers
+    if len(workers) < 3:
+        raise RuntimeError(f"{job()} needs at least 3 workers, got {workers}")
+    return workers
+
+
 def client_port() -> int:
     return int(get_kv_value("kive/bucket", f"{job()}_port_client"))
 
