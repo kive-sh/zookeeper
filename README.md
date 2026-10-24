@@ -68,7 +68,7 @@ the same change.
 | **AdminServer** | No unauthenticated `:8080` on host net | `admin.enableServer=false` |
 | **Scrape** | Keep Prometheus `up` intact (RE2-safe) | Marker label skips `up` / `zookeeper_*`; no `(?!…)` |
 | **plan_order** | Safe bootstrap / rolling | Fail-closed; leader last when upgrading |
-| **Health** | Ensemble: local Mode + majority + one leader. `standalone("true")`: local Mode `standalone` or `leader` | `hook_health_check` |
+| **Health** | 3 or 5: local Mode + majority + one leader. One worker: local Mode `standalone` or `leader` | `hook_health_check` |
 | **Quorum alert** | Works for 3+ odd sizes | `count(up==1) < floor(count(up)/2)+1` |
 | **Image** | Golden registry image | `<image_registry>/zookeeper:3.9.5-golden1` |
 | **Host OS** | Dedicated-worker sysctl / limits / THP | `tune-host.sh` on `make start`/`restart` |
@@ -81,11 +81,10 @@ memory = "1024 mb"    # available to ZK, not whole VM
 cpu = "1200 mhz"
 ```
 
-Omit `standalone()` and this stays a 3-node ensemble. `standalone("true")` is one worker: ZooKeeper `standaloneEnabled=true`, health is local Mode `standalone` or `leader`, and plan order is that worker. More than one worker with the call set fails the template.
+`role("leader")` allows 1, 3, or 5 workers. One worker sets ZooKeeper `standaloneEnabled=true`. Health is local Mode `standalone` or `leader`, and plan order is that worker.
 
 ```
 job zookeeper {
-  standalone("true");
   memory("2 gb");
   cpu("1200 mhz");
 }
@@ -104,7 +103,7 @@ heap caps at 4 GB. Raising either value requires `kive build && kive deploy --jo
 | Image | `<image_registry>/zookeeper:3.9.5-golden1` |
 | `max_concurrent_starts` | **0** (all new nodes at once — required for quorum) |
 | `max_concurrent_restarts` | **1** (rolling; never restart a majority together) |
-| `min_allocations_count` | 3. Build accepts one allocation only when `standalone("true")` |
+| `min_allocations_count` | `role("leader", [1, 3, 5])` |
 
 ### Container
 
@@ -134,7 +133,7 @@ installs `/etc/containers/systemd/<bucket_id>-<job>.kube` and restarts
 | Client | TLS-only `secureClientPort` (no cleartext `clientPort`) |
 | Quorum | `sslQuorum=true`, `clientAuth=need` |
 | AdminServer | `admin.enableServer=false` |
-| Standalone / reconfig | `standaloneEnabled=false` unless `standalone("true")`; `reconfigEnabled=false` |
+| Standalone / reconfig | `standaloneEnabled=true` for one allocation, otherwise `false`; `reconfigEnabled=false` |
 | 4lw whitelist | `srvr,stat,mntr,ruok,conf` |
 | Autopurge | retain 10 / every 1h |
 
@@ -264,7 +263,7 @@ make test-kits KITS=zookeeper KIVE_KITS=/path/to/kive-sh
 | First bootstrap | All servers start together (`max_concurrent_starts: 0`); `server.1` first in order only when batching |
 | Rolling upgrade | Current leader **last**; one at a time |
 
-With `standaloneEnabled=false`, a single node stays `Mode=looking` forever. Set `standalone("true")` for a one-worker dev bucket. Starting one-at-a-time deadlocks health: peers never start until the first node is healthy, and the first node never becomes healthy without peers.
+One allocation sets `standaloneEnabled=true`. With that flag off, a single node stays `Mode=looking` forever. Starting one-at-a-time deadlocks health: peers never start until the first node is healthy, and the first node never becomes healthy without peers.
 
 Ordering failures **block** deploy (fail-closed).
 
