@@ -59,22 +59,6 @@ func leaderIP() (string, error) {
 	return strings.TrimSpace(raw), err
 }
 
-func standalone() (bool, error) {
-	raw, err := kivewasm.NewClient().LookupStoreValue("vars/bucket/job/"+job(), "standalone")
-	if err != nil {
-		return false, err
-	}
-	value := strings.ToLower(strings.TrimSpace(raw))
-	switch value {
-	case "":
-		return false, nil
-	case "true":
-		return true, nil
-	default:
-		return false, fmt.Errorf("standalone %q is invalid (want true or empty)", value)
-	}
-}
-
 func assertLayout(list []string) ([]string, error) {
 	if list == nil {
 		var err error
@@ -83,20 +67,12 @@ func assertLayout(list []string) ([]string, error) {
 			return nil, err
 		}
 	}
-	alone, err := standalone()
-	if err != nil {
-		return nil, err
-	}
-	if alone {
-		if len(list) != 1 {
-			return nil, fmt.Errorf("%s standalone allows one worker, got %d", job(), len(list))
-		}
+	switch len(list) {
+	case 1, 3, 5:
 		return list, nil
+	default:
+		return nil, fmt.Errorf("%s allows 1, 3, or 5 workers, got %d", job(), len(list))
 	}
-	if len(list) < 3 {
-		return nil, fmt.Errorf("%s needs at least 3 workers, got %v", job(), list)
-	}
-	return list, nil
 }
 
 func clientPort() (int, error) {
@@ -300,14 +276,14 @@ func runHealth() int {
 		return 1
 	}
 	logf("%s: mode=%s", workerIP, mode)
-	alone, err := standalone()
+	list, err := workers()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%s health check failed on %s: %v\n", job(), workerIP, err)
 		return 1
 	}
-	if alone {
+	if len(list) == 1 {
 		if mode != "standalone" && mode != "leader" {
-			fmt.Fprintf(os.Stderr, "%s health check failed on %s: %s: standalone Mode=%q (want standalone or leader)\n", job(), workerIP, workerIP, mode)
+			fmt.Fprintf(os.Stderr, "%s health check failed on %s: %s: single-node Mode=%q (want standalone or leader)\n", job(), workerIP, workerIP, mode)
 			return 1
 		}
 		return 0
@@ -356,11 +332,7 @@ func plan() error {
 	if kivewasm.AllocationIP() != leader {
 		return nil
 	}
-	alone, err := standalone()
-	if err != nil {
-		return err
-	}
-	if alone {
+	if len(list) == 1 {
 		logf("rollout_order: single -> %s", pyList(list))
 		return kivewasm.NewClient().PutRolloutOrder(list)
 	}

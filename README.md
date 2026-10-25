@@ -29,8 +29,13 @@ names follow the job folder name.
 
 Label workers with the **job folder name** (default selector):
 
-```json
-{ "host": "10.0.0.1", "labels": ["zookeeper"], "memory": "16 gb", "cpu": "12 ghz" }
+```text
+worker {
+  host("10.0.0.1");
+  labels("zookeeper");
+  memory("16 gb");
+  cpu("12 ghz");
+}
 ```
 
 Use an **odd** number of nodes (3 recommended) for quorum. Prefer **dedicated
@@ -73,20 +78,15 @@ the same change.
 | **Image** | Golden registry image | `<image_registry>/zookeeper:3.9.5-golden1` |
 | **Host OS** | Dedicated-worker sysctl / limits / THP | `tune-host.sh` on `make start`/`restart` |
 
-**Recommended reservation** — `[zookeeper] memory` is the RAM **available to ZooKeeper**, not whole VM RAM (OS/coroot are already excluded). Both **memory** and **cpu** come from kive (`bucket.jobs.conf` → build → `kive/job/zookeeper/{memory,cpu}`). `cpu` is placement plus a CPU request in millicores; it is **not** a Podman CFS quota. Podman kube play does not apply `cpu-shares` from that request. Do not hardcode limits in kube.yml outside those KV values. This job does **not** subtract a host slice from `$M`.
-
-```toml
-[zookeeper]
-memory = "1024 mb"    # available to ZK, not whole VM
-cpu = "1200 mhz"
-```
+**Recommended reservation** — `job zookeeper { memory(...) }` is the RAM **available to ZooKeeper**, not whole VM RAM (OS/coroot are already excluded). Both **memory** and **cpu** come from kive (`bucket.jobs.conf` → build → `kive/job/zookeeper/{memory,cpu}`). `cpu` is placement plus a CPU request in millicores; it is **not** a Podman CFS quota. Podman kube play does not apply `cpu-shares` from that request. Do not hardcode limits in kube.yml outside those KV values. This job does **not** subtract a host slice from `$M`.
 
 `role("leader")` allows 1, 3, or 5 workers. One worker sets ZooKeeper `standaloneEnabled=true`. Health is local Mode `standalone` or `leader`, and plan order is that worker.
 
-```
+```text
 job zookeeper {
-  memory("2 gb");
+  memory("1024 mb");    # available to ZK, not whole VM
   cpu("1200 mhz");
+  role("leader");
 }
 ```
 
@@ -145,13 +145,13 @@ installs `/etc/containers/systemd/<bucket_id>-<job>.kube` and restarts
 Configure it in `workspace/bucket.conf` → `vars/bucket` (both ZooKeeper and
 Postgres read the same keys via rendered `tune-host.env`):
 
-```toml
+```text
 # Dedicated ensemble hosts (default if unset)
-# vm_overcommit_memory = "2"
-# vm_overcommit_ratio = "80"
+# vm_overcommit_memory("2");
+# vm_overcommit_ratio("80");
 
 # Shared VM (test/accept) — safer when co-locating with Postgres:
-vm_overcommit_memory = "0"
+vm_overcommit_memory("0");
 ```
 
 | Setting | Value | Why |
