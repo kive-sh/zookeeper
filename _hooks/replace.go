@@ -387,13 +387,17 @@ func writeCanary(configured []zkServer, port int) error {
 		return fmt.Errorf("no member available to write the canary")
 	}
 	out, err := zkCli(host, port, "create "+replaceCanary+" ok")
-	if err != nil && !strings.Contains(out, "NodeExists") {
+	if err != nil && !zkNodeExists(out) {
 		return err
 	}
-	if !strings.Contains(out, "Created "+replaceCanary) && !strings.Contains(out, "NodeExists") {
+	if !strings.Contains(out, "Created "+replaceCanary) && !zkNodeExists(out) {
 		return fmt.Errorf("canary create on %s: %s", host, trimZK(out))
 	}
 	return nil
+}
+
+func zkNodeExists(out string) bool {
+	return strings.Contains(out, "NodeExists") || strings.Contains(out, "Node already exists")
 }
 
 func canaryOn(hosts []string, port int) error {
@@ -470,7 +474,7 @@ func zkCli(host string, port int, args string) (string, error) {
 		return "", err
 	}
 	out := result.Stdout + "\n" + result.Stderr
-	if result.ExitCode != 0 && !strings.Contains(out, "NodeExists") {
+	if result.ExitCode != 0 && !zkNodeExists(out) {
 		return out, fmt.Errorf("zkCli exit %d: %s", result.ExitCode, trimZK(out))
 	}
 	return out, nil

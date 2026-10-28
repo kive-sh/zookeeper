@@ -32,6 +32,18 @@ func TestTrimZKKeepsCliError(t *testing.T) {
 	}
 }
 
+func TestZkNodeExistsAcceptsZooKeeper39Message(t *testing.T) {
+	if !zkNodeExists("Node already exists: /kive_replace_canary") {
+		t.Fatal("3.9 Node already exists should be treated as present")
+	}
+	if !zkNodeExists("NodeExists") {
+		t.Fatal("legacy NodeExists should still match")
+	}
+	if zkNodeExists("KeeperErrorCode = NoNode") {
+		t.Fatal("missing node is not exists")
+	}
+}
+
 func TestSpareEmptyCommandParsesUnderTimeout(t *testing.T) {
 	cmd := spareEmptyCommand("/opt/kive/1kps4j/jobs/zookeeper/data")
 	wrapped := "sudo -E timeout 30 " + cmd
