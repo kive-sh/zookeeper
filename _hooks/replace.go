@@ -321,15 +321,25 @@ func spareDataEmpty(host string) error {
 	}
 	bucketID = strings.TrimSpace(bucketID)
 	dir := fmt.Sprintf("/opt/kive/%s/jobs/%s/data", bucketID, job())
-	cmd := fmt.Sprintf("if [ ! -d %s ]; then exit 0; fi; if [ -z \"$(ls -A %s)\" ]; then exit 0; fi; echo not-empty; exit 1", shQuote(dir), shQuote(dir))
-	result, err := kivewasm.NewClient().RunSSH(host, cmd, "", 30)
+	result, err := kivewasm.NewClient().RunSSH(host, spareEmptyCommand(dir), "", 30)
 	if err != nil {
 		return err
 	}
-	if result.ExitCode != 0 || strings.Contains(result.Stdout, "not-empty") {
+	if strings.Contains(result.Stdout, "not-empty") {
 		return fmt.Errorf("spare %s data directory is not empty", host)
 	}
+	if result.ExitCode != 0 {
+		detail := strings.TrimSpace(result.Stderr + " " + result.Stdout)
+		return fmt.Errorf("spare %s data check failed: %s", host, detail)
+	}
 	return nil
+}
+
+// spareEmptyCommand is one argv for `timeout`. The runtime prefixes
+// `sudo -E timeout N`, so a bare `if` is a syntax error (`then` is unexpected).
+func spareEmptyCommand(dir string) string {
+	script := fmt.Sprintf("if [ ! -d %s ]; then exit 0; fi; if [ -z \"$(ls -A %s)\" ]; then exit 0; fi; echo not-empty; exit 1", shQuote(dir), shQuote(dir))
+	return "bash -c " + shQuote(script)
 }
 
 func ensureFollower(removed string, configured []zkServer, port int) error {
