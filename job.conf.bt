@@ -51,3 +51,6 @@ hook hook_health_check {
 hook hook_plan_order {
   executed_on("pre_deploy", "cli")
 }
+hook hook_replace_node {
+  executed_on("cli", "pre_deploy", "post_deploy")
+}

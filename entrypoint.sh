@@ -27,4 +27,19 @@ for src in /data/version-2 /datalog/version-2 /data/datalog/version-2; do
   fi
 done
 
+# zoo.cfg is a read-only mount. Reconfig writes membership to the data
+# directory. Later starts keep that file so a server.N-only zoo.cfg rewrite
+# does not roll the ensemble back.
+if [ ! -s /data/zoo.cfg.dynamic ]; then
+  grep -E '^server\.[0-9]+=' /conf/zoo.cfg > /data/zoo.cfg.dynamic
+  if [ ! -s /data/zoo.cfg.dynamic ]; then
+    echo "zoo.cfg has no server.N lines" >&2
+    exit 1
+  fi
+fi
+grep -v -E '^server\.[0-9]+=' /conf/zoo.cfg | grep -v -E '^dynamicConfigFile=' > /data/zoo.cfg
+printf 'dynamicConfigFile=/data/zoo.cfg.dynamic\n' >> /data/zoo.cfg
+ln -sfn /conf/logback.xml /data/logback.xml
+export ZOOCFGDIR=/data
+
 exec /docker-entrypoint.sh zkServer.sh start-foreground

@@ -133,7 +133,7 @@ installs `/etc/containers/systemd/<bucket_id>-<job>.kube` and restarts
 | Client | TLS-only `secureClientPort` (no cleartext `clientPort`) |
 | Quorum | `sslQuorum=true`, `clientAuth=need` |
 | AdminServer | `admin.enableServer=false` |
-| Standalone / reconfig | `standaloneEnabled=true` for one allocation, otherwise `false`; `reconfigEnabled=false` |
+| Standalone / reconfig | `standaloneEnabled=true` for one allocation, otherwise `false`; `reconfigEnabled=true` |
 | 4lw whitelist | `srvr,stat,mntr,ruok,conf` |
 | Autopurge | retain 10 / every 1h |
 
@@ -202,6 +202,7 @@ Hostname verification is off (CN-only certs); leave as follow-up if SANs are add
 | `hook_plan_order` | pre_deploy, cli | Bootstrap vs rolling order (fail-closed) |
 | `hook_health_check` | readiness | Local Mode + ensemble majority + one leader (every allocation) |
 | `hook_cluster_status` | CLI | Leader/followers via 4lw `srvr` |
+| `hook_replace_node` | cli, pre_deploy, post_deploy | CLI sets `replace_node=requested`. The next deploy reconfigures one follower |
 
 ```bash
 kive hooks hook_cluster_status zookeeper
@@ -266,6 +267,21 @@ make test-kits KITS=zookeeper KIVE_KITS=/path/to/kive-sh
 One allocation sets `standaloneEnabled=true`. With that flag off, a single node stays `Mode=looking` forever. Starting one-at-a-time deadlocks health: peers never start until the first node is healthy, and the first node never becomes healthy without peers.
 
 Ordering failures **block** deploy (fail-closed).
+
+## Replacing a node
+
+`hook_replace_node` only writes `secrets/job/<job>/replace_node=requested`. It does not take an address. The next deploy diffs the running ensemble (`conf`) against the catalog.
+
+Keep the old host in `workers.conf` but remove its job label when the member is still up. Deploy then stops the unit and leaves `./data` and `./logs` in place. `kive gc` is what deletes that tree, after the spare is healthy. Drop the host from `workers.conf` only when it is already dead, so deploy does not SSH to it.
+
+The spare is appended with the job label and must start with an empty `./data`. It inherits the departed server id. The hook writes `/kive_replace_canary` before the reconfig and deletes the flag after the znode reads back from every member.
+
+A live replacement needs three answering members. If the removed server is the leader, the hook restarts that member and waits until another member is leader, then changes the follower's address. A dead replacement needs two answering members and a leader among them. It does not wait for the stopped process. `make start` skips the restart when the only `zoo.cfg` change is `server.N`, because the dynamic config is already in `/data/zoo.cfg.dynamic`.
+
+```bash
+kive hooks hook_replace_node zookeeper
+kive deploy --jobs zookeeper
+```
 
 ## Operations
 

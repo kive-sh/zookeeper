@@ -22,6 +22,8 @@ func main() {
 		code = runPlan()
 	case "hook_cluster_status":
 		code = runStatus()
+	case "hook_replace_node":
+		code = runReplaceNode()
 	default:
 		fmt.Fprintf(os.Stderr, "unknown hook %s\n", kivewasm.HookName())
 		code = 1

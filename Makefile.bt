@@ -1,16 +1,12 @@
-.PHONY: start stop restart reload status fix-certs-perms tune-host drop-compose require-systemd install-unit metrics-acl
+.PHONY: start stop reload fix-certs-perms tune-host drop-compose metrics-acl
 
 PREFIX := [[bucket_id]]
 JOB := [[job_name]]
-KUBE_SRC := $(firstword $(wildcard *.kube))
-KUBE := $(JOB).kube
-UNIT_FILE := $(PREFIX)-$(KUBE)
-KUBE_DST := /etc/containers/systemd/$(UNIT_FILE)
-YAML_SRC := kube.yml
-UNIT := $(UNIT_FILE:.kube=.service)
-LEGACY := /etc/containers/systemd/$(notdir $(KUBE_SRC))
-LEGACY_UNIT := $(notdir $(KUBE_SRC:.kube=.service))
 COMPOSE_CTR := $(PREFIX)-$(JOB)
+# server.N is applied by reconfig. Restarting a survivor for that rewrite
+# drops a two-node ensemble below quorum.
+QUADLET_CUSTOM_START := 1
+include quadlet.mk
 
 ZOOKEEPER_UID := 1000
 
@@ -63,51 +59,31 @@ drop-compose:
 		if [ -f docker-compose.yml ]; then docker compose down --remove-orphans -t 5 >/dev/null 2>&1 || true; fi; \
 	fi
 
-require-systemd:
-	@test -d /run/systemd/system || { echo "systemd is required to run [[job_name]]" >&2; exit 1; }
-	@command -v systemctl >/dev/null || { echo "systemctl is required to run [[job_name]]" >&2; exit 1; }
-
-install-unit: require-systemd
-	@test -n "$(KUBE_SRC)" || { echo "missing rendered *.kube (kive must render job.kube.tpl.bt)" >&2; exit 1; }
-	@test -f "$(YAML_SRC)" || { echo "missing rendered kube.yml (kive must render kube.yml.tpl.bt)" >&2; exit 1; }
-	mkdir -p /etc/containers/systemd
-	@if [ -f "$(LEGACY)" ] && [ "$(LEGACY)" != "$(KUBE_DST)" ]; then \
-		systemctl stop "$(LEGACY_UNIT)" || true; \
-		rm -f "$(LEGACY)"; \
-	fi
-	@for kube in /etc/containers/systemd/*-$(KUBE) /etc/containers/systemd/$(KUBE); do \
-		[ -e "$$kube" ] || continue; \
-		[ "$$kube" = "$(KUBE_DST)" ] && continue; \
-		yaml=$$(sed -n 's/^Yaml=//p' "$$kube" | head -1); \
-		if [ -n "$$yaml" ] && [ -f "$$yaml" ]; then continue; fi; \
-		oldunit=$$(basename "$$kube" .kube).service; \
-		echo "install-unit: dropping stale $$oldunit (missing $${yaml:-Yaml})" >&2; \
-		systemctl stop "$$oldunit" || true; \
-		rm -f "$$kube"; \
-	done
-	rm -f /etc/systemd/system/$(UNIT) /etc/systemd/system/$(LEGACY_UNIT)
-	cp "$(KUBE_SRC)" "$(KUBE_DST)"
-	systemctl daemon-reload
-
 metrics-acl:
 	@chmod 0755 ./metrics-acl.sh
 	@if [ -f ./metrics-acl.env ]; then set -a; . ./metrics-acl.env; set +a; ./metrics-acl.sh; fi
 
-# Always restart: deploy rsync can replace ./data or ./certs under a
-# running container, leaving mounts on deleted inodes (`…//deleted`).
 start: tune-host fix-certs-perms metrics-acl drop-compose install-unit
-	systemctl restart "$(UNIT)" || { journalctl -u "$(UNIT)" -n 80 --no-pager >&2; exit 1; }
+	@set -e; \
+	unit="$(UNIT)"; \
+	stamp="./logs/.zoo.cfg.norm"; \
+	mkdir -p ./logs; \
+	active=$$(systemctl is-active "$$unit" 2>/dev/null || true); \
+	sum=$$( { \
+	  grep -v -E '^server\.[0-9]+=' zoo.cfg || true; \
+	  sha256sum kube.yml entrypoint.sh logback.xml; \
+	} | sha256sum | awk '{print $$1}' ); \
+	old=$$(cat "$$stamp" 2>/dev/null || true); \
+	if [ "$$active" = "active" ] && [ "$$sum" = "$$old" ]; then \
+	  echo "start: $$unit active and zoo.cfg membership-only; skipped restart"; \
+	  exit 0; \
+	fi; \
+	$(MAKE) --no-print-directory quadlet-before-restart; \
+	systemctl restart "$$unit" || { journalctl -u "$$unit" -n 80 --no-pager >&2; exit 1; }; \
+	$(MAKE) --no-print-directory quadlet-after-restart; \
+	printf '%s\n' "$$sum" > "$$stamp"
 
-# Kive deletes this directory right after stop on job removal, so stop must
-# leave nothing behind and must fail if the unit does not stop.
-stop: require-systemd
-	@case "$$(systemctl show -p ActiveState --value "$(UNIT)")" in \
-		inactive|failed|"") ;; \
-		*) systemctl stop "$(UNIT)" ;; \
-	esac
-	@rm -f "$(KUBE_DST)"
-	@systemctl daemon-reload
-	@systemctl reset-failed "$(UNIT)" >/dev/null 2>&1 || true
+quadlet-after-stop::
 	@if [ -f ./metrics-acl.env ] && command -v nft >/dev/null 2>&1; then \
 		set -a; . ./metrics-acl.env; set +a; \
 		nft delete table inet "$$METRICS_ACL_TABLE" >/dev/null 2>&1 || true; \
@@ -124,37 +100,3 @@ reload: fix-certs-perms
 	[ -n "$$port" ] || { echo "reload: missing secureClientPort in zoo.cfg" >&2; exit 1; }; \
 	chmod 0755 ./reload-cert.py; \
 	PORT="$$port" python3 ./reload-cert.py
-
-restart: start
-
-# One-line summary. systemctl status dumps cgroup argv and journal lines,
-# and exits 3/4 when inactive or removed. kive job status must stay
-# readable and succeed after make stop removes the quadlet.
-status: require-systemd
-	@test -n "$(KUBE_SRC)" || { echo "missing rendered *.kube" >&2; exit 1; }
-	@load=$$(systemctl show -p LoadState --value "$(UNIT)" 2>/dev/null || true); \
-	if [ "$$load" = "not-found" ] || [ -z "$$load" ]; then \
-		echo "inactive (not installed)"; \
-		exit 0; \
-	fi; \
-	show=$$(systemctl show -p ActiveState -p SubState -p ActiveEnterTimestamp -p InactiveEnterTimestamp -p MainPID -p MemoryCurrent -p CPUUsageNSec -p NRestarts -p Result -- "$(UNIT)"); \
-	field() { printf '%s\n' "$$show" | sed -n "s/^$$1=//p"; }; \
-	active=$$(field ActiveState); sub=$$(field SubState); \
-	since=$$(field ActiveEnterTimestamp); \
-	if [ -z "$$since" ]; then since=$$(field InactiveEnterTimestamp); fi; \
-	pid=$$(field MainPID); mem=$$(field MemoryCurrent); cpu=$$(field CPUUsageNSec); \
-	restarts=$$(field NRestarts); result=$$(field Result); \
-	line="$$active ($$sub)"; \
-	if [ -n "$$since" ]; then line="$$line  since $$since"; fi; \
-	if [ -n "$$pid" ] && [ "$$pid" != 0 ]; then line="$$line  pid $$pid"; fi; \
-	if [ -n "$$mem" ] && [ "$$mem" != "[not set]" ]; then \
-		mem_h=$$(awk -v n="$$mem" 'BEGIN { if (n>=1073741824) printf "%.1f GB", n/1073741824; else if (n>=1048576) printf "%.1f MB", n/1048576; else if (n>=1024) printf "%.1f KB", n/1024; else printf "%d B", n }'); \
-		line="$$line  memory $$mem_h"; \
-	fi; \
-	if [ -n "$$cpu" ] && [ "$$cpu" != "[not set]" ]; then \
-		cpu_h=$$(awk -v n="$$cpu" 'BEGIN { s=n/1e9; if (s<1) printf "%.0f ms", s*1000; else if (s<60) printf "%.1f s", s; else if (s<3600) printf "%.1f m", s/60; else printf "%.1f h", s/3600 }'); \
-		line="$$line  cpu $$cpu_h"; \
-	fi; \
-	if [ -n "$$restarts" ] && [ "$$restarts" != 0 ]; then line="$$line  restarts $$restarts"; fi; \
-	if [ -n "$$result" ] && [ "$$result" != success ]; then line="$$line  result $$result"; fi; \
-	printf '%s\n' "$$line"

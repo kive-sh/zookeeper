@@ -27,7 +27,7 @@ autopurge.purgeInterval=1
 
 # One allocation can become healthy. Otherwise quorum is required.
 standaloneEnabled={{ if eq $workerCount 1 }}true{{ else }}false{{ end }}
-reconfigEnabled=false
+reconfigEnabled=true
 # Host networking would otherwise expose unauthenticated AdminServer on :8080.
 admin.enableServer=false
 
