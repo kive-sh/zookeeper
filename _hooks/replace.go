@@ -425,8 +425,7 @@ func reconfigServer(configured []zkServer, removed, added zkServer, port int) er
 	if host == "" {
 		return fmt.Errorf("no survivor available for reconfig")
 	}
-	cmd := fmt.Sprintf("reconfig -remove %d -add server.%d=%s:%s:%s", removed.ID, added.ID, added.Host, added.Peer, added.Election)
-	out, err := zkCli(host, port, cmd)
+	out, err := zkCli(host, port, "reconfig -members "+reconfigMembers(configured, removed, added))
 	if err != nil {
 		return fmt.Errorf("reconfig: %w (%s)", err, trimZK(out))
 	}
@@ -434,6 +433,20 @@ func reconfigServer(configured []zkServer, removed, added zkServer, port int) er
 		return fmt.Errorf("reconfig did not publish %s: %s", added.Host, trimZK(out))
 	}
 	return nil
+}
+
+// reconfigMembers is the full membership after the swap. Incremental -add
+// requires a plaintext client port in the server spec, and this ensemble only
+// listens on secureClientPort.
+func reconfigMembers(configured []zkServer, removed, added zkServer) string {
+	members := make([]string, 0, len(configured))
+	for _, server := range configured {
+		if server.Host == removed.Host {
+			server = added
+		}
+		members = append(members, fmt.Sprintf("server.%d=%s:%s:%s", server.ID, server.Host, server.Peer, server.Election))
+	}
+	return strings.Join(members, ",")
 }
 
 func zkCli(host string, port int, args string) (string, error) {
@@ -546,8 +559,19 @@ func shQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
+// trimZK drops zkCli's logger lines, which otherwise push the error
+// ("Insufficient permission", "Arguments are not valid") out of the tail.
 func trimZK(s string) string {
-	s = strings.TrimSpace(s)
+	var kept []string
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.Contains(line, "[myid:") || strings.HasPrefix(line, "WATCHER::") ||
+			strings.HasPrefix(line, "WatchedEvent ") || strings.HasPrefix(line, "Connecting to ") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	s = strings.Join(kept, " | ")
 	if len(s) > 400 {
 		return s[len(s)-400:]
 	}

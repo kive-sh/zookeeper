@@ -28,6 +28,9 @@ autopurge.purgeInterval=1
 # One allocation can become healthy. Otherwise quorum is required.
 standaloneEnabled={{ if eq $workerCount 1 }}true{{ else }}false{{ end }}
 reconfigEnabled=true
+# reconfig needs WRITE on /zookeeper/config, which only a super user has.
+# hook_replace_node connects with the quorum cert, so make its subject super.
+X509AuthenticationProvider.superUser=CN=[[job_name]]
 # Host networking would otherwise expose unauthenticated AdminServer on :8080.
 admin.enableServer=false
 
