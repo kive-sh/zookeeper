@@ -107,7 +107,7 @@ heap caps at 4 GB. Raising either value requires `kive build && kive deploy --jo
 
 ### Container
 
-The Quadlet unit (`job.kube.tpl.bt`) plays `kube.yml.tpl.bt` and pins resources
+The `kube` block plays `kube.yml.tpl.bt` and pins resources
 to `$M`. There is no CPU limit (no CFS quota).
 
 Workers start this job with systemd via a Quadlet `.kube` file (`make start`
@@ -191,7 +191,7 @@ sudo podman exec "$(sudo podman ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zo
 |------|-------|
 | `quorum` | PKCS#8; per-worker; used for client + quorum TLS |
 
-Deploy stages `quorum.crt`, `quorum.key`, and `ca-trust.crt`. `make fix-certs-perms` builds `./certs/quorum.pem` (cert+key). ZooKeeper reads `/conf/certs/quorum.pem` and `/conf/certs/ca-trust.crt`. `sslQuorumReloadCertFiles` and `client.certReload` re-read those paths when the files change. A deploy that changes only files under `certs/` runs `make reload`: the cert rsync removes `quorum.pem` (it is not staged), and reload creates it again and waits until the client port presents `quorum.crt`. `make start` / `make restart` still restart the unit when anything else changes.
+Deploy stages `quorum.crt`, `quorum.key`, `quorum.pem` (cert followed by key), and `ca-trust.crt`. ZooKeeper reads `/conf/certs/quorum.pem` and `/conf/certs/ca-trust.crt`. `sslQuorumReloadCertFiles` and `client.certReload` re-read those paths when the files change. A deploy that changes only files under `certs/` runs `make reload`, which fixes ownership and waits until the client port presents `quorum.crt`. `make start` / `make restart` still restart the unit when anything else changes.
 
 Hostname verification is off (CN-only certs); leave as follow-up if SANs are added.
 
@@ -225,7 +225,7 @@ Do **not** TCP-probe `<job>_port_client`: it is TLS-only. A bare TCP connect tri
 
 | Asset | Location |
 |-------|----------|
-| Scrape | `_prometheus/scrape.yaml.tpl` — HTTP `/metrics`; does **not** rename `up` |
+| Scrape | `scrape` block — HTTP `/metrics`; does **not** rename `up` |
 | Alerts | `_prometheus/alerts/alerts.yaml.bt` |
 | Runbooks | `_prometheus/runbooks/` |
 | Dashboards | `_prometheus/dashboards/` — Observe chart pages (Markdown) and table plugins (JS) |
@@ -301,7 +301,7 @@ Never restart a majority of nodes at once.
 | OOM / cgroup kill | Confirm `$M` is RAM available to ZK; the pod memory limit `$M` covers heap (50%) + native |
 | Alerts never fire on scrape | Ensure scrape leaves `up` un-prefixed |
 | Netty `zkServer is null` NPE spam | Something plain-TCP’d the TLS client port — use metrics HTTP + mTLS `srvr` only |
-| `KeyManagerException` / `NoSuchFileException: …/quorum.pem` | A cert-only deploy deletes `quorum.pem` (it is not staged) and `make reload` creates it again. If `mountinfo` shows `…//deleted` on the certs directory, that directory mount was replaced — `make start` restarts the unit. Check: `podman exec "$(podman ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" cat /proc/1/mountinfo \| grep deleted` |
+| `KeyManagerException` / `NoSuchFileException: …/quorum.pem` | `quorum.pem` is staged with the certs. If `mountinfo` shows `…//deleted` on the certs directory, that directory mount was replaced — `make start` restarts the unit. Check: `podman exec "$(podman ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" cat /proc/1/mountinfo \| grep deleted` |
 
 ## Related
 

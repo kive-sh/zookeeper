@@ -1,4 +1,4 @@
-.PHONY: start stop reload fix-certs-perms tune-host drop-compose metrics-acl
+.PHONY: start stop reload fix-certs-perms
 
 PREFIX := [[bucket_id]]
 JOB := [[job_name]]
@@ -10,15 +10,9 @@ include quadlet.mk
 
 ZOOKEEPER_UID := 1000
 
-tune-host:
-	@chmod 0755 ./tune-host.sh
-	@./tune-host.sh
-
-# ZooKeeper PEM keystore needs cert+key in one file; kive stages them separately.
-# Image runs as uid 1000. HostPath 0600 owned by the SSH user is unreadable
-# unless that user happens to be uid 1000. Required chown/chmod fail closed.
+# quorum.pem is the cert and key in one file, staged with the other certs.
+# Deploy owns certs, config, data, and logs as uid 1000.
 fix-certs-perms:
-	@mkdir -p ./data ./logs/version-2
 	@if [ -d ./data/version-2 ] && ls ./data/version-2/log.* >/dev/null 2>&1; then \
 		echo "migrating ZooKeeper txnlogs ./data/version-2 -> ./logs/version-2"; \
 		mv ./data/version-2/log.* ./logs/version-2/; \
@@ -32,38 +26,10 @@ fix-certs-perms:
 		mv ./data/datalog/version-2/log.* ./logs/version-2/; \
 	fi
 	@if [ ! -d ./certs ]; then echo "missing ./certs" >&2; exit 1; fi
-	@test -f ./certs/quorum.crt && test -f ./certs/quorum.key && test -f ./certs/ca-trust.crt
+	@test -f ./certs/quorum.crt && test -f ./certs/quorum.key && test -f ./certs/quorum.pem && test -f ./certs/ca-trust.crt
 	@test -f ./entrypoint.sh && test -f ./zoo.cfg
-	@cat ./certs/quorum.crt ./certs/quorum.key > ./certs/quorum.pem
-	@chmod 0755 ./entrypoint.sh
-	@chmod 0644 ./zoo.cfg ./logback.xml 2>/dev/null || chmod 0644 ./zoo.cfg
-	@chmod 0755 ./certs
-	@chmod 0644 ./certs/*.crt
-	@chmod 0600 ./certs/quorum.key ./certs/quorum.pem
-	@chown $(ZOOKEEPER_UID):$(ZOOKEEPER_UID) ./entrypoint.sh ./zoo.cfg
-	@if [ -f ./logback.xml ]; then chown $(ZOOKEEPER_UID):$(ZOOKEEPER_UID) ./logback.xml; fi
-	@chown -R $(ZOOKEEPER_UID):$(ZOOKEEPER_UID) ./certs ./data ./logs
-	@if [ -d /sys/fs/selinux ] && command -v chcon >/dev/null; then \
-		chcon -R -t container_file_t -l s0 ./certs ./data ./logs || true; \
-		chcon -t container_file_t -l s0 ./entrypoint.sh ./zoo.cfg ./logback.xml ./kube.yml 2>/dev/null || true; \
-	fi
-	@if command -v setpriv >/dev/null; then \
-		setpriv --reuid=$(ZOOKEEPER_UID) --regid=$(ZOOKEEPER_UID) --clear-groups -- test -r ./zoo.cfg || { echo "zoo.cfg not readable by uid $(ZOOKEEPER_UID)" >&2; exit 1; }; \
-		setpriv --reuid=$(ZOOKEEPER_UID) --regid=$(ZOOKEEPER_UID) --clear-groups -- test -r ./certs/quorum.pem || { echo "quorum.pem not readable by uid $(ZOOKEEPER_UID)" >&2; exit 1; }; \
-		setpriv --reuid=$(ZOOKEEPER_UID) --regid=$(ZOOKEEPER_UID) --clear-groups -- test -x ./entrypoint.sh || { echo "entrypoint.sh not executable by uid $(ZOOKEEPER_UID)" >&2; exit 1; }; \
-	fi
 
-drop-compose:
-	@if command -v docker >/dev/null 2>&1; then \
-		docker rm -f $(COMPOSE_CTR) >/dev/null 2>&1 || true; \
-		if [ -f docker-compose.yml ]; then docker compose down --remove-orphans -t 5 >/dev/null 2>&1 || true; fi; \
-	fi
-
-metrics-acl:
-	@chmod 0755 ./metrics-acl.sh
-	@if [ -f ./metrics-acl.env ]; then set -a; . ./metrics-acl.env; set +a; ./metrics-acl.sh; fi
-
-start: tune-host fix-certs-perms metrics-acl drop-compose install-unit
+start: fix-certs-perms install-unit
 	@set -e; \
 	unit="$(UNIT)"; \
 	stamp="./logs/.zoo.cfg.norm"; \
@@ -83,14 +49,8 @@ start: tune-host fix-certs-perms metrics-acl drop-compose install-unit
 	$(MAKE) --no-print-directory quadlet-after-restart; \
 	printf '%s\n' "$$sum" > "$$stamp"
 
-quadlet-after-stop::
-	@if [ -f ./metrics-acl.env ] && command -v nft >/dev/null 2>&1; then \
-		set -a; . ./metrics-acl.env; set +a; \
-		nft delete table inet "$$METRICS_ACL_TABLE" >/dev/null 2>&1 || true; \
-	fi
-
-# Cert-only deploy. The cert rsync deletes quorum.pem (it is not staged).
-# Recreate it immediately, then wait until the client port presents it.
+# Cert-only deploy. quorum.pem is staged with the other certs.
+# Fix ownership, then wait until the client port presents the new cert.
 # Do not restart the unit.
 reload: fix-certs-perms
 	@state=$$(systemctl show -p ActiveState --value "$(UNIT)" 2>/dev/null || true); \
@@ -98,5 +58,4 @@ reload: fix-certs-perms
 	command -v python3 >/dev/null || { echo "reload: python3 is required" >&2; exit 1; }; \
 	port=$$(awk -F= '/^secureClientPort=/{print $$2; exit}' zoo.cfg); \
 	[ -n "$$port" ] || { echo "reload: missing secureClientPort in zoo.cfg" >&2; exit 1; }; \
-	chmod 0755 ./reload-cert.py; \
-	PORT="$$port" python3 ./reload-cert.py
+	PORT="$$port" CERT=certs/quorum.crt KEY=certs/quorum.key LABEL=zookeeper python3 ./reload-cert.py

@@ -1,12 +1,5 @@
 {{- /* $M = RAM available to ZooKeeper. maxClientCnxns = clamp(60, 200, $M/32).
-      role leader allows 1, 3, or 5 workers. One worker sets standaloneEnabled. */ -}}
-{{- $workerCount := 0 -}}
-{{- range $ip := split (get "kive/job/[[job_name]]" "workers") "," -}}
-{{- if trim $ip -}}{{- $workerCount = add $workerCount 1 -}}{{- end -}}
-{{- end -}}
-{{- if and (gt $workerCount 0) (ne $workerCount 1) (ne $workerCount 3) (ne $workerCount 5) -}}
-{{- get "kive/job/[[job_name]]" "leader_allows_1_3_or_5_workers" -}}
-{{- end -}}
+      One worker sets standaloneEnabled. */ -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
 {{- $maxCnxns := min 200 (max 60 (div $memMB 32)) -}}
 # Rendered per allocation — ZooKeeper ensemble (Patroni DCS, etc.).
@@ -37,14 +30,13 @@ admin.enableServer=false
 # Quorum TLS (leader election + ZAB) and TLS-only client port.
 serverCnxnFactory=org.apache.zookeeper.server.NettyServerCnxnFactory
 sslQuorum=true
-# Re-read quorum and client keystores when the files change. make reload
-# recreates quorum.pem after the cert rsync; these watches pick up the new path.
+# Re-read quorum and client keystores when the staged quorum.pem changes.
 sslQuorumReloadCertFiles=true
 client.certReload=true
 leader.closeSocketAsync=true
 learner.closeSocketAsync=true
 # Quorum + client TLS material from the mounted certs folder (./certs → /conf/certs).
-# Makefile builds quorum.pem (crt+key); trust store is kive's ca-trust.crt.
+# quorum.pem is the staged cert+key. Trust store is kive's ca-trust.crt.
 ssl.quorum.keyStore.location=/conf/certs/quorum.pem
 ssl.quorum.keyStore.type=PEM
 ssl.quorum.trustStore.location=/conf/certs/ca-trust.crt

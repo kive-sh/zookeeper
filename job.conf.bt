@@ -17,15 +17,14 @@ resources {
     [[job_name]]_port_metrics { protocol("http"); };
   };
 };
+metrics_acl {
+  port("[[job_name]]_port_metrics");
+};
 health_check {
   timeout_seconds(5);
   wait { attempts(60); interval_seconds(2); };
   liveness {
-    # job.conf.bt is transpiled without catalog bucket_id at health_check
-    # time, so [[bucket_id]]-job becomes -job and systemctl treats -k as a flag.
-    ssh {
-      command("test -n \"$(systemctl list-units --type=service --state=active --no-legend --plain -- '*-[[job_name]].service')\"");
-    };
+    unit();
   };
   readiness {
     http {
@@ -41,6 +40,40 @@ certs {
     one(false);
     subject { common_name("[[job_name]]"); };
   };
+};
+files {
+  certs { uid(1000); gid(1000); recurse(true); mode("0755"); selinux("container_file_t"); };
+  key { path("certs/quorum.key"); uid(1000); gid(1000); mode("0600"); };
+  pem { path("certs/quorum.pem"); uid(1000); gid(1000); mode("0600"); read(1000); };
+  entrypoint { path("entrypoint.sh"); uid(1000); gid(1000); mode("0755"); selinux("container_file_t"); exec(1000); };
+  cfg { path("zoo.cfg"); uid(1000); gid(1000); mode("0644"); selinux("container_file_t"); read(1000); };
+  logback { path("logback.xml"); uid(1000); gid(1000); mode("0644"); optional(true); selinux("container_file_t"); };
+  data { uid(1000); gid(1000); recurse(true); selinux("container_file_t"); };
+  logs { uid(1000); gid(1000); recurse(true); selinux("container_file_t"); };
+  kube { path("kube.yml"); selinux("container_file_t"); };
+  txn { path("logs/version-2"); uid(1000); gid(1000); recurse(true); };
+  metrics { path("metrics-acl.sh"); mode("0755"); };
+  tune { path("tune-host.sh"); mode("0755"); };
+};
+scrape {
+  metrics {
+    port("[[job_name]]_port_metrics");
+    job("kive:job");
+    prefix("zookeeper_");
+  };
+};
+constraints {
+  workers { count(1, 3, 5); };
+};
+kube {
+  description("ZooKeeper");
+  start_sec(180);
+  stop_sec(40);
+  oom_score(200);
+  nofile(65536);
+  nproc(65536);
+  thp(true);
+  auto_update(true);
 };
 hook hook_cluster_status {
   executed_on("cli")

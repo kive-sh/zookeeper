@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# kive stages quorum.crt/key + ca-trust.crt under ./certs (mounted at /conf/certs).
-# ZooKeeper PEM keystore needs cert+key in one file; Makefile builds quorum.pem
-# next to those leaves before start.
+# kive stages quorum.crt, quorum.key, quorum.pem, and ca-trust.crt under
+# ./certs (mounted at /conf/certs). ZooKeeper reads quorum.pem.
 if [ ! -f /conf/certs/quorum.pem ]; then
-  echo "missing /conf/certs/quorum.pem (run make fix-certs-perms)" >&2
+  echo "missing /conf/certs/quorum.pem" >&2
   exit 1
 fi
 
