@@ -2,6 +2,10 @@
       One worker sets standaloneEnabled. */ -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
 {{- $maxCnxns := min 200 (max 60 (div $memMB 32)) -}}
+{{- $workerCount := 0 -}}
+{{- range $ip := split (get "kive/job/[[job_name]]" "workers") "," -}}
+{{- if trim $ip -}}{{- $workerCount = add $workerCount 1 -}}{{- end -}}
+{{- end -}}
 # Rendered per allocation — ZooKeeper ensemble (Patroni DCS, etc.).
 tickTime=2000
 initLimit=10
