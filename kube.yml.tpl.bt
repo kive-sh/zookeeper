@@ -3,17 +3,17 @@
       Heap = max(256, min($M/2, 4096)) — 50% of $M, cap 4g for GC pauses.
       CPU: requests only (no CFS quota).
       Host paths use .JobPath (job directory). */ -}}
-{{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory" 0) -}}
 {{- $heapMB := max 256 (min (div $memMB 2) 4096) -}}
 {{- $heap := printf "%dm" $heapMB -}}
 {{- if ge $heapMB 1024 -}}{{- $heap = printf "%dg" (div $heapMB 1024) -}}{{- end -}}
-{{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
-{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
+{{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb" 0) -}}
+{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu" 0) -}}
 {{- $cpuShares := max 2 (min 262144 $cpuMHz) -}}
-{{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry") -}}
+{{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry" 0) -}}
 {{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
 {{- $image := printf "%s/zookeeper:3.9.5-golden1" $imageRegistry -}}
-{{- $metricsPort := get "kive/bucket" "[[job_name]]_port_metrics" -}}
+{{- $metricsPort := get "kive/bucket" "[[job_name]]_port_metrics" 0 -}}
 apiVersion: v1
 kind: Pod
 metadata:
@@ -42,7 +42,7 @@ spec:
         - /conf/entrypoint.sh
       env:
         - name: ZOO_MY_ID
-          value: "{{ add (int (get (printf "kive/job/[[job_name]]/worker/%s" .WorkerIP) "[[job_name]]_allocation_index")) 1 }}"
+          value: "{{ add (int (get (printf "kive/job/[[job_name]]/worker/%s" .WorkerIP) "[[job_name]]_allocation_index" 0)) 1 }}"
         - name: ZOO_DATA_DIR
           value: /data
         - name: ZOO_DATA_LOG_DIR

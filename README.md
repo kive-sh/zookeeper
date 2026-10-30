@@ -73,14 +73,14 @@ the same change.
 | **AdminServer** | No unauthenticated `:8080` on host net | `admin.enableServer=false` |
 | **Scrape** | Keep Prometheus `up` intact (RE2-safe) | Marker label skips `up` / `zookeeper_*`; no `(?!…)` |
 | **plan_order** | Safe bootstrap / rolling | Fail-closed; leader last when upgrading |
-| **Health** | 3 or 5: local Mode + majority + one leader. One worker: local Mode `standalone` or `leader` | `hook_health_check` |
+| **Health** | Readiness: metrics HTTP + TLS `srvr` Mode (`tcp` probe). 3 or 5: majority + one leader in `hook_health_check`. One worker: Mode via `tcp` probe only | `health_check` + `hook_health_check` |
 | **Quorum alert** | Works for 3+ odd sizes | `count(up==1) < floor(count(up)/2)+1` |
 | **Image** | Golden registry image | `<image_registry>/zookeeper:3.9.5-golden1` |
 | **Host OS** | Dedicated-worker sysctl / limits / THP | `tune-host.sh` on `make start`/`restart` |
 
 **Recommended reservation** — `job zookeeper { memory(...) }` is the RAM **available to ZooKeeper**, not whole VM RAM (OS/coroot are already excluded). Both **memory** and **cpu** come from kive (`bucket.jobs.conf` → build → `kive/job/zookeeper/{memory,cpu}`). `cpu` is placement plus a CPU request in millicores; it is **not** a Podman CFS quota. Podman kube play does not apply `cpu-shares` from that request. Do not hardcode limits in kube.yml outside those KV values. This job does **not** subtract a host slice from `$M`.
 
-`role("leader")` allows 1, 3, or 5 workers. One worker sets ZooKeeper `standaloneEnabled=true`. Health is local Mode `standalone` or `leader`, and plan order is that worker.
+`role("leader")` allows 1, 3, or 5 workers. One worker sets ZooKeeper `standaloneEnabled=true`. Readiness `tcp` expects Mode `standalone`/`leader`/`follower`/`observer`; plan order is that worker.
 
 ```text
 job zookeeper {
@@ -200,7 +200,7 @@ Hostname verification is off (CN-only certs); leave as follow-up if SANs are add
 | Hook | When | Description |
 |------|------|-------------|
 | `hook_plan_order` | pre_deploy, cli | Bootstrap vs rolling order (fail-closed) |
-| `hook_health_check` | readiness | Local Mode + ensemble majority + one leader (every allocation) |
+| `hook_health_check` | readiness | Ensemble majority + one leader (every allocation; local Mode is the `tcp` probe) |
 | `hook_cluster_status` | CLI | Leader/followers via 4lw `srvr` |
 | `hook_replace_node` | cli, pre_deploy, post_deploy | CLI sets `replace_node=requested`. The next deploy reconfigures one follower |
 
@@ -214,7 +214,8 @@ kive hooks hook_plan_order zookeeper
 Manifest probes + hook:
 
 - HTTP GET `/metrics` on `<job>_port_metrics` (plain HTTP — safe to probe)
-- `hook_health_check`: TLS `srvr` Mode on this node, then ensemble majority + one leader (cluster formation; every allocation)
+- readiness `tcp`: TLS `srvr` Mode on this node (`scheme("tls")` + `client_cert("quorum")` + `expect_re`)
+- `hook_health_check`: ensemble majority + one leader (cluster formation; every allocation; skipped for single-node)
 - Wait: 60 × 2s
 
 Do **not** TCP-probe `<job>_port_client`: it is TLS-only. A bare TCP connect triggers Netty

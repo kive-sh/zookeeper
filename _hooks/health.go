@@ -100,43 +100,6 @@ var readyModes = map[string]bool{
 	"leader": true, "follower": true, "observer": true, "standalone": true,
 }
 
-func assertLocalHealthy() (string, error) {
-	workerIP := strings.TrimSpace(kivewasm.AllocationIP())
-	if workerIP == "" {
-		return "", fmt.Errorf("ALLOCATION_IP is not set")
-	}
-	port, err := clientPort()
-	if err != nil {
-		return "", err
-	}
-	raw, ok := fetchSrvr(workerIP, port)
-	if !ok {
-		return "", fmt.Errorf("%s: zookeeper srvr unreachable on port %d (TLS)", workerIP, port)
-	}
-	if fourLetterRejected(raw) {
-		text := strings.TrimSpace(raw)
-		if len(text) > 200 {
-			text = text[:200]
-		}
-		return "", fmt.Errorf("%s: zookeeper srvr rejected: %s", workerIP, text)
-	}
-	mode := strings.ToLower(strings.TrimSpace(parseStat(raw)["Mode"]))
-	if mode == "" {
-		text := strings.TrimSpace(raw)
-		if len(text) > 200 {
-			text = text[:200]
-		}
-		return "", fmt.Errorf("%s: srvr response missing Mode (still starting?): %q", workerIP, text)
-	}
-	if mode == "looking" {
-		return "", fmt.Errorf("%s: Mode=looking (leader election in progress; need peers for quorum)", workerIP)
-	}
-	if !readyModes[mode] {
-		return "", fmt.Errorf("%s: unexpected Mode=%q (want leader/follower/standalone)", workerIP, mode)
-	}
-	return mode, nil
-}
-
 func assertEnsembleMajority() (int, string, error) {
 	list, err := workers()
 	if err != nil {
@@ -191,22 +154,34 @@ func runHealth() int {
 		fmt.Fprintf(os.Stderr, "%s health check failed on %s: %v\n", job(), workerIP, err)
 		return 1
 	}
-	mode, err := assertLocalHealthy()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s health check failed on %s: %v\n", job(), workerIP, err)
-		return 1
-	}
-	logf("%s: mode=%s", workerIP, mode)
+	// A single allocation reports its srvr Mode. Ensembles also require a majority
+	// and exactly one leader.
 	list, err := workers()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%s health check failed on %s: %v\n", job(), workerIP, err)
 		return 1
 	}
-	if len(list) == 1 {
-		if mode != "standalone" && mode != "leader" {
-			fmt.Fprintf(os.Stderr, "%s health check failed on %s: %s: single-node Mode=%q (want standalone or leader)\n", job(), workerIP, workerIP, mode)
+	if len(list) <= 1 {
+		port, err := clientPort()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%s health check failed on %s: %v\n", job(), workerIP, err)
 			return 1
 		}
+		host := workerIP
+		if len(list) == 1 {
+			host = list[0]
+		}
+		fields := fetchNodeStat(host, port)
+		if fields == nil {
+			fmt.Fprintf(os.Stderr, "%s health check failed on %s: no Mode from srvr\n", job(), workerIP)
+			return 1
+		}
+		mode := strings.ToLower(strings.TrimSpace(fields["Mode"]))
+		if !readyModes[mode] {
+			fmt.Fprintf(os.Stderr, "%s health check failed on %s: mode=%s\n", job(), workerIP, mode)
+			return 1
+		}
+		logf("%s: mode=%s", host, mode)
 		return 0
 	}
 	ready, leader, err := assertEnsembleMajority()

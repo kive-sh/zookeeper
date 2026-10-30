@@ -76,7 +76,7 @@ func requestReplace() error {
 }
 
 func replaceFlag() (string, error) {
-	value, err := kivewasm.NewClient().LookupStoreValue("secrets/job/"+job(), "replace_node")
+	value, err := kivewasm.NewClient().LookupStoreValue("secrets/job/"+job(), "replace_node", 0)
 	if err != nil {
 		return "", err
 	}
@@ -201,11 +201,11 @@ func postDeployReplace() error {
 	if err != nil {
 		return err
 	}
-	removed, err := kivewasm.NewClient().LookupStoreValue("vars/job/"+job(), "replace_removed")
+	removed, err := kivewasm.NewClient().LookupStoreValue("vars/job/"+job(), "replace_removed", 0)
 	if err != nil {
 		return err
 	}
-	added, err := kivewasm.NewClient().LookupStoreValue("vars/job/"+job(), "replace_added")
+	added, err := kivewasm.NewClient().LookupStoreValue("vars/job/"+job(), "replace_added", 0)
 	if err != nil {
 		return err
 	}
@@ -315,7 +315,7 @@ func membershipDiff(configured []zkServer, catalog []string) (zkServer, zkServer
 }
 
 func spareDataEmpty(host string) error {
-	bucketID, err := kivewasm.NewClient().GetStoreValue("kive/bucket", "bucket_id")
+	bucketID, err := kivewasm.NewClient().GetStoreValue("kive/bucket", "bucket_id", 0)
 	if err != nil {
 		return err
 	}
@@ -350,7 +350,7 @@ func ensureFollower(removed string, configured []zkServer, port int) error {
 	if leader != removed {
 		return nil
 	}
-	bucketID, err := kivewasm.NewClient().GetStoreValue("kive/bucket", "bucket_id")
+	bucketID, err := kivewasm.NewClient().GetStoreValue("kive/bucket", "bucket_id", 0)
 	if err != nil {
 		return err
 	}
@@ -481,7 +481,7 @@ func zkCli(host string, port int, args string) (string, error) {
 }
 
 func zkContainer() (string, error) {
-	raw, err := kivewasm.NewClient().GetStoreValue("kive/bucket", "bucket_id")
+	raw, err := kivewasm.NewClient().GetStoreValue("kive/bucket", "bucket_id", 0)
 	if err != nil {
 		return "", err
 	}

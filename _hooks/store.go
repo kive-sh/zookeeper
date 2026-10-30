@@ -22,7 +22,7 @@ func logf(format string, args ...any) {
 }
 
 func kv(namespace, key string) (string, error) {
-	return kivewasm.NewClient().GetStoreValue(namespace, key)
+	return kivewasm.NewClient().GetStoreValue(namespace, key, 0)
 }
 
 func workers() ([]string, error) {

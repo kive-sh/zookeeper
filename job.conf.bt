@@ -32,6 +32,13 @@ health_check {
       path("/metrics");
       expect_status(200);
     };
+    tcp {
+      port("[[job_name]]_port_client");
+      scheme("tls");
+      client_cert("quorum");
+      send("srvr");
+      expect_re("(?i)Mode: (leader|follower|observer|standalone)\\b");
+    };
   };
 };
 certs {

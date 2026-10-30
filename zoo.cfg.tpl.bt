@@ -1,9 +1,9 @@
 {{- /* $M = RAM available to ZooKeeper. maxClientCnxns = clamp(60, 200, $M/32).
       One worker sets standaloneEnabled. */ -}}
-{{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory" 0) -}}
 {{- $maxCnxns := min 200 (max 60 (div $memMB 32)) -}}
 {{- $workerCount := 0 -}}
-{{- range $ip := split (get "kive/job/[[job_name]]" "workers") "," -}}
+{{- range $ip := split (get "kive/job/[[job_name]]" "workers" 0) "," -}}
 {{- if trim $ip -}}{{- $workerCount = add $workerCount 1 -}}{{- end -}}
 {{- end -}}
 # Rendered per allocation — ZooKeeper ensemble (Patroni DCS, etc.).
@@ -14,7 +14,7 @@ dataDir=/data
 dataLogDir=/logs
 # Snapshots in ./data; transaction logs in ./logs (kive rsync-protects both).
 # Process logs go to stderr (json-file).
-secureClientPort={{ get "kive/bucket" "[[job_name]]_port_client" }}
+secureClientPort={{ get "kive/bucket" "[[job_name]]_port_client" 0 }}
 4lw.commands.whitelist=srvr,stat,mntr,ruok,conf
 maxClientCnxns={{ $maxCnxns }}
 
@@ -67,7 +67,7 @@ ssl.quorum.enabledProtocols=TLSv1.2,TLSv1.3
 # the address in server.N is not assigned to an interface on this host).
 quorumListenOnAllIPs=true
 metricsProvider.className=org.apache.zookeeper.metrics.prometheus.PrometheusMetricsProvider
-metricsProvider.httpPort={{ get "kive/bucket" "[[job_name]]_port_metrics" }}
-{{- range $index, $ip := split (get "kive/job/[[job_name]]" "workers") "," }}
-server.{{ add $index 1 }}={{ $ip }}:{{ get "kive/bucket" "[[job_name]]_port_follower" }}:{{ get "kive/bucket" "[[job_name]]_port_election" }}
+metricsProvider.httpPort={{ get "kive/bucket" "[[job_name]]_port_metrics" 0 }}
+{{- range $index, $ip := split (get "kive/job/[[job_name]]" "workers" 0) "," }}
+server.{{ add $index 1 }}={{ $ip }}:{{ get "kive/bucket" "[[job_name]]_port_follower" 0 }}:{{ get "kive/bucket" "[[job_name]]_port_election" 0 }}
 {{- end }}

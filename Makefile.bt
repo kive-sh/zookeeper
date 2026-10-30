@@ -2,17 +2,23 @@
 
 PREFIX := [[bucket_id]]
 JOB := [[job_name]]
-COMPOSE_CTR := $(PREFIX)-$(JOB)
 # server.N is applied by reconfig. Restarting a survivor for that rewrite
 # drops a two-node ensemble below quorum.
-QUADLET_CUSTOM_START := 1
-include quadlet.mk
-
+START_STAMP_FILES := kube.yml entrypoint.sh logback.xml
+START_STAMP_PATH := ./logs/.zoo.cfg.norm
+START_STAMP_FILTER_FILE := zoo.cfg
+START_STAMP_FILTER_EXCLUDE := ^server\.[0-9]+=
+START_STAMP_INODE := 0
+START_STAMP_SKIP_MSG := zoo.cfg membership-only
 ZOOKEEPER_UID := 1000
+REQUIRE_FILES := \
+	certs/quorum.crt certs/quorum.key certs/quorum.pem certs/ca-trust.crt \
+	entrypoint.sh zoo.cfg
+include quadlet.mk
 
 # quorum.pem is the cert and key in one file, staged with the other certs.
 # Deploy owns certs, config, data, and logs as uid 1000.
-fix-certs-perms:
+fix-certs-perms: require-files
 	@if [ -d ./data/version-2 ] && ls ./data/version-2/log.* >/dev/null 2>&1; then \
 		echo "migrating ZooKeeper txnlogs ./data/version-2 -> ./logs/version-2"; \
 		mv ./data/version-2/log.* ./logs/version-2/; \
@@ -25,37 +31,13 @@ fix-certs-perms:
 		echo "migrating leftover ./data/datalog txnlogs -> ./logs/version-2"; \
 		mv ./data/datalog/version-2/log.* ./logs/version-2/; \
 	fi
-	@if [ ! -d ./certs ]; then echo "missing ./certs" >&2; exit 1; fi
-	@test -f ./certs/quorum.crt && test -f ./certs/quorum.key && test -f ./certs/quorum.pem && test -f ./certs/ca-trust.crt
-	@test -f ./entrypoint.sh && test -f ./zoo.cfg
 
-start: fix-certs-perms install-unit
-	@set -e; \
-	unit="$(UNIT)"; \
-	stamp="./logs/.zoo.cfg.norm"; \
-	mkdir -p ./logs; \
-	active=$$(systemctl is-active "$$unit" 2>/dev/null || true); \
-	sum=$$( { \
-	  grep -v -E '^server\.[0-9]+=' zoo.cfg || true; \
-	  sha256sum kube.yml entrypoint.sh logback.xml; \
-	} | sha256sum | awk '{print $$1}' ); \
-	old=$$(cat "$$stamp" 2>/dev/null || true); \
-	if [ "$$active" = "active" ] && [ "$$sum" = "$$old" ]; then \
-	  echo "start: $$unit active and zoo.cfg membership-only; skipped restart"; \
-	  exit 0; \
-	fi; \
-	$(MAKE) --no-print-directory quadlet-before-restart; \
-	systemctl restart "$$unit" || { journalctl -u "$$unit" -n 80 --no-pager >&2; exit 1; }; \
-	$(MAKE) --no-print-directory quadlet-after-restart; \
-	printf '%s\n' "$$sum" > "$$stamp"
+start: fix-certs-perms
 
 # Cert-only deploy. quorum.pem is staged with the other certs.
 # Fix ownership, then wait until the client port presents the new cert.
-# Do not restart the unit.
+# Do not restart the unit. Naming reload-cert.py stages that probe.
 reload: fix-certs-perms
-	@state=$$(systemctl show -p ActiveState --value "$(UNIT)" 2>/dev/null || true); \
-	[ "$$state" = active ] || { echo "reload: $(UNIT) is not active ($${state:-missing})" >&2; exit 1; }; \
-	command -v python3 >/dev/null || { echo "reload: python3 is required" >&2; exit 1; }; \
-	port=$$(awk -F= '/^secureClientPort=/{print $$2; exit}' zoo.cfg); \
+	@port=$$(awk -F= '/^secureClientPort=/{print $$2; exit}' zoo.cfg); \
 	[ -n "$$port" ] || { echo "reload: missing secureClientPort in zoo.cfg" >&2; exit 1; }; \
-	PORT="$$port" CERT=certs/quorum.crt KEY=certs/quorum.key LABEL=zookeeper python3 ./reload-cert.py
+	$(MAKE) --no-print-directory reload-cert PORT=$$port CERT=certs/quorum.crt KEY=certs/quorum.key LABEL=zookeeper
