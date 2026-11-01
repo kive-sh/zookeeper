@@ -22,6 +22,8 @@ func main() {
 		code = runStatus()
 	case "hook_replace_node":
 		code = runReplaceNode()
+	case "hook_replicate_check":
+		code = runReplicateCheck()
 	default:
 		fmt.Fprintf(os.Stderr, "unknown hook %s\n", kivewasm.HookName())
 		code = 1
