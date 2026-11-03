@@ -12,7 +12,7 @@
 {{- $cpuShares := max 2 (min 262144 $cpuMHz) -}}
 {{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry" 0) -}}
 {{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
-{{- $image := printf "%s/zookeeper:3.9.5-golden1" $imageRegistry -}}
+{{- $image := printf "%s/zookeeper:3.9.5-golden2" $imageRegistry -}}
 {{- $metricsPort := get "kive/bucket" "[[job_name]]_port_metrics" 0 -}}
 apiVersion: v1
 kind: Pod

@@ -4,7 +4,7 @@ Apache ZooKeeper 3.9 ensemble with TLS-only client and quorum ports. Suitable as
 
 **Version:** 1.2.1
 
-Image: `<image_registry>/zookeeper:3.9.5-golden1` (runs as uid/gid 1000).
+Image: `<image_registry>/zookeeper:3.9.5-golden2` (runs as uid/gid 1000).
 `latest` is published as a convenience alias but is not used for deployment.
 Images are published by the zi3a7k image_factory bucket and also to GHCR on
 pushes to `main` / `v*` tags. Set `image_registry` in `workspace/bucket.conf`
@@ -12,7 +12,7 @@ pushes to `main` / `v*` tags. Set `image_registry` in `workspace/bucket.conf`
 to `ghcr.io/kive-sh`.
 
 ```bash
-podman pull ghcr.io/kive-sh/zookeeper:3.9.5-golden1
+podman pull ghcr.io/kive-sh/zookeeper:3.9.5-golden2
 ```
 
 
@@ -75,7 +75,7 @@ the same change.
 | **plan_order** | Safe bootstrap / rolling | Fail-closed; leader last when upgrading |
 | **Health** | Readiness: metrics HTTP + TLS `srvr` Mode (`tcp` probe). 3 or 5: majority + one leader in `hook_health_check`. One worker: Mode via `tcp` probe only | `health_check` + `hook_health_check` |
 | **Quorum alert** | Works for 3+ odd sizes | `count(up==1) < floor(count(up)/2)+1` |
-| **Image** | Golden registry image | `<image_registry>/zookeeper:3.9.5-golden1` |
+| **Image** | Golden registry image | `<image_registry>/zookeeper:3.9.5-golden2` |
 | **Host OS** | Dedicated-worker sysctl / limits / THP | `tune-host.sh` on `make start`/`restart` |
 
 **Recommended reservation** — `job zookeeper { memory(...) }` is the RAM **available to ZooKeeper**, not whole VM RAM (OS/coroot are already excluded). Both **memory** and **cpu** come from kive (`bucket.jobs.conf` → build → `kive/job/zookeeper/{memory,cpu}`). `cpu` is placement plus a CPU request in millicores; it is **not** a Podman CFS quota. Podman kube play does not apply `cpu-shares` from that request. Do not hardcode limits in kube.yml outside those KV values. This job does **not** subtract a host slice from `$M`.
@@ -100,7 +100,7 @@ heap caps at 4 GB. Raising either value requires `kive build && kive deploy --jo
 |---------|-------|
 | Selectors | `[[job_name]]` (job folder name) |
 | Memory | min `512 mb`, max `8192 mb` |
-| Image | `<image_registry>/zookeeper:3.9.5-golden1` |
+| Image | `<image_registry>/zookeeper:3.9.5-golden2` |
 | `max_concurrent_starts` | **0** (all new nodes at once — required for quorum) |
 | `max_concurrent_restarts` | **1** (rolling; never restart a majority together) |
 | `min_allocations_count` | `role("leader", [1, 3, 5])` |
