@@ -19,9 +19,9 @@ podman pull ghcr.io/kive-sh/zookeeper:3.9.5-golden1
 ## Use as a template
 
 ```bash
-kive job create zookeeper --job-template=zookeeper
+kive job create zookeeper --job-template=zookeeper3
 # or clone under another job folder name:
-kive job create zk --job-template=zookeeper
+kive job create zk --job-template=zookeeper3
 ```
 
 Sources use `[[job_name]]` / `.bt` so ports, KV paths, selectors, and container
@@ -277,9 +277,11 @@ Ordering failures **block** deploy (fail-closed).
 
 Keep the old host in `workers.conf` but remove its job label when the member is still up. Deploy then stops the unit and leaves `./data` and `./logs` in place. `kive gc` is what deletes that tree, after the spare is healthy. Drop the host from `workers.conf` only when it is already dead, so deploy does not SSH to it.
 
-The spare is appended with the job label and must start with an empty `./data`. It inherits the departed server id. The hook writes `/kive_replace_canary` before the reconfig and deletes the flag after the znode reads back from every member.
+The spare is appended with the job label and must start with an empty `./data` (no snapshots or transaction logs). It inherits the departed server id. The hook writes that id to `./data/myid` and the published membership to `./data/zoo.cfg.dynamic` before the unit starts. The pod env `ZOO_MY_ID` is the allocation index and is used only when `myid` is absent, so a replaced server is not that index. The hook writes `/kive_replace_canary` before the reconfig and deletes the flag after the znode reads back from every member.
 
-A live replacement needs three answering members. If the removed server is the leader, the hook restarts that member and waits until another member is leader, then changes the follower's address. A dead replacement needs two answering members and a leader among them. It does not wait for the stopped process. `make start` skips the restart when the only `zoo.cfg` change is `server.N`, because the dynamic config is already in `/data/zoo.cfg.dynamic`.
+A live replacement needs three answering members. If the removed server is the leader, the hook restarts that member and waits until another member is leader, then changes the follower's address. A dead replacement needs two answering members and a leader among them. It does not wait for the stopped process. `make start` skips the restart when the only `zoo.cfg` change is `server.N`, because membership already lives in the data directory.
+
+An empty `replace_node` flag may also drop servers when the catalog only shrinks. The hook reconfigs the surviving list and logs `server left` before those units stop. An empty `replace_node` flag may add servers and remove none. The hook reconfigs those servers in before they start, at the next server id past the highest id already in the ensemble, writes that id to each new `myid`, and logs `server joined`. Reconfig writes `zoo.cfg.dynamic.<zxid>` and points the data-dir `zoo.cfg` at it. The next start keeps that pointer, so a later `zoo.cfg` render does not roll the ensemble back to the first-boot membership. A departure mixed with a join still requires `replace_node`. Kit tests grow a 3-node ensemble to 5.
 
 ```bash
 kive hooks hook_replace_node zookeeper

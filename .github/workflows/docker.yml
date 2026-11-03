@@ -5,12 +5,12 @@ on:
     branches: [main]
     tags: ["v*"]
     paths:
-      - "_build/**"
+      - "zookeeper3/_build/**"
       - ".github/workflows/docker.yml"
   pull_request:
     branches: [main]
     paths:
-      - "_build/**"
+      - "zookeeper3/_build/**"
       - ".github/workflows/docker.yml"
 
 env:
@@ -46,7 +46,7 @@ jobs:
 
       - name: Print bake plan
         run: |
-          make -C _build print \
+          make -C zookeeper3/_build print \
             IMAGE_REGISTRY="${{ env.IMAGE_REGISTRY }}" \
             BASE_IMAGE="${{ env.BASE_IMAGE }}" \
             PLATFORMS="${{ env.PLATFORMS }}"
@@ -54,7 +54,7 @@ jobs:
       - name: Build (PR validation)
         if: github.event_name == 'pull_request'
         run: |
-          make -C _build ci \
+          make -C zookeeper3/_build ci \
             IMAGE_REGISTRY="${{ env.IMAGE_REGISTRY }}" \
             BASE_IMAGE="${{ env.BASE_IMAGE }}" \
             PLATFORMS="${{ env.PLATFORMS }}"
@@ -62,7 +62,7 @@ jobs:
       - name: Build and push
         if: github.event_name != 'pull_request'
         run: |
-          make -C _build push \
+          make -C zookeeper3/_build push \
             IMAGE_REGISTRY="${{ env.IMAGE_REGISTRY }}" \
             BASE_IMAGE="${{ env.BASE_IMAGE }}" \
             PLATFORMS="${{ env.PLATFORMS }}"
