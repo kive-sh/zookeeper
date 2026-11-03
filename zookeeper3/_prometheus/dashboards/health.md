@@ -13,6 +13,7 @@ import {
   heapPctExpr,
   jobSel,
   latencyExpr,
+  leaderExpr,
   openFdsExpr,
   seriesPalette,
   stripPort,
@@ -27,6 +28,7 @@ const heap = await prom.series(byHost(heapPctExpr(job)), { label: "host", topN: 
 const conn = await prom.series(byHost(connExpr(job)), { label: "host", topN: 8, includeZero: true });
 const elections = await prom.series(byHost(electionsExpr(job)), { label: "host", topN: 8, includeZero: true });
 const fds = await prom.series(byHost(openFdsExpr(job)), { label: "host", topN: 8, includeZero: true });
+const followers = await prom.series(byHost(leaderExpr(job)), { label: "host", topN: 8, includeZero: true });
 
 const [upN, totalN, leader, latencyNow, heapNow, electionsNow, upRows] = await Promise.all([
   prom.instant(`count(up{${j}} == 1)`),
@@ -96,3 +98,5 @@ ${twoCol(
   card("Leader elections", resize((width) => linePlot(elections, { width, label: "elections", color: { range: palette } }))),
   card("Open file descriptors", resize((width) => linePlot(fds, { width, label: "fds", color: { range: palette } })))
 )}
+
+${card("Synced followers", resize((width) => linePlot(followers, { width, label: "followers", color: { range: palette } })))}

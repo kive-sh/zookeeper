@@ -241,10 +241,10 @@ Observe → Dashboards. Chart pages are Markdown (`*.md`, default window 15m); t
 |--------|------|---------|
 | `metrics.js` | lib | Shared PromQL helpers and theme color maps (not listed in hub) |
 | `ensemble.js` | list | Overview table (member state, role, latency, connections, heap, znodes, watches) |
-| `health.md` | list | Quorum, availability, latency, heap, elections, and descriptor pressure |
+| `health.md` | list | Quorum, availability, latency, heap, elections, descriptor pressure, synced followers |
 | `performance.md` | list | Cluster-wide latency, fsync/snapshot, connections, JVM heap, object counts, and data size |
 | `debugging.md` | list | Outstanding requests, pending syncs, elections, descriptors, and data growth |
-| `node_detail.md` | detail | Per-node drill-down linked from ensemble |
+| `node_detail.md` | detail | Per-node drill-down linked from ensemble, including outstanding requests, pending syncs, and ephemeral znodes |
 
 ## Deploy
 

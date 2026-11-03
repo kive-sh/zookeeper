@@ -45,6 +45,12 @@ const sizeElections = await prom.series(
   `(${kind(`zookeeper_approximate_data_size{${s}}`, "data_size")} or ${kind(`increase(zookeeper_election_time_count{${s}}[${ELECTION_WINDOW}])`, "elections")})`,
   { label: "kind", includeZero: true }
 );
+const outstanding = await prom.series(kind(`zookeeper_outstanding_requests{${s}}`, "outstanding"), { label: "kind", includeZero: true });
+const pending = await prom.series(kind(`zookeeper_pending_syncs{${s}}`, "pending"), { label: "kind", includeZero: true });
+const ephemerals = await prom.series(
+  kind(`zookeeper_ephemerals_count{${s}} or zookeeper_ephemeral_count{${s}}`, "ephemerals"),
+  { label: "kind", includeZero: true }
+);
 
 const [role, latencyNow, connNow, heapNow, znodesNow] = await Promise.all([
   prom.instant(roleExpr(s)),
@@ -94,3 +100,12 @@ ${twoCol(
   card("Znodes & watches", resize((width) => linePlot(znodesWatches, { width, label: "count", color: { range: [colors.znodes, colors.watches] } }))),
   card("Data size & elections", resize((width) => linePlot(sizeElections, { width, label: "value", color: { range: [colors.data_size, colors.elections] } })))
 )}
+
+## Backlog
+
+${twoCol(
+  card("Outstanding requests", resize((width) => linePlot(outstanding, { width, label: "requests", color: { range: [colors.latency] } }))),
+  card("Pending syncs", resize((width) => linePlot(pending, { width, label: "syncs", color: { range: [colors.snapshot] } })))
+)}
+
+${card("Ephemeral znodes", resize((width) => linePlot(ephemerals, { width, label: "znodes", color: { range: [colors.watches] } })))}
