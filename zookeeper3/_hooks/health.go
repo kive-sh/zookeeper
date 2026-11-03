@@ -189,6 +189,23 @@ func runHealth() int {
 		fmt.Fprintf(os.Stderr, "%s health check failed on %s: %v\n", job(), workerIP, err)
 		return 1
 	}
+	// Majority can be true while this allocation is still LOOKING under the
+	// wrong server id. Readiness has to wait for this node.
+	port, err := clientPort()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s health check failed on %s: %v\n", job(), workerIP, err)
+		return 1
+	}
+	local := fetchNodeStat(workerIP, port)
+	if local == nil {
+		fmt.Fprintf(os.Stderr, "%s health check failed on %s: no Mode from srvr\n", job(), workerIP)
+		return 1
+	}
+	mode := strings.ToLower(strings.TrimSpace(local["Mode"]))
+	if !readyModes[mode] {
+		fmt.Fprintf(os.Stderr, "%s health check failed on %s: mode=%s\n", job(), workerIP, mode)
+		return 1
+	}
 	shown := leader
 	if shown == "" {
 		shown = "?"

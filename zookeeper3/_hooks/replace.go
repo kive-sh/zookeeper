@@ -97,7 +97,13 @@ func preDeployReplace() error {
 		return err
 	}
 	if flag == "" {
-		return refuseUnflaggedRemoval(catalog, port)
+		if err := admitUnflaggedLeave(catalog, port); err != nil {
+			return err
+		}
+		if err := refuseUnflaggedRemoval(catalog, port); err != nil {
+			return err
+		}
+		return admitUnflaggedJoin(catalog, port)
 	}
 	if flag == "staged" {
 		logf("node replacement already staged")
@@ -146,7 +152,13 @@ func preDeployReplace() error {
 	if err := writeCanary(configured, port); err != nil {
 		return err
 	}
+	spec := reconfigMembers(configured, removed, added)
 	if err := reconfigServer(configured, removed, added, port); err != nil {
+		return err
+	}
+	// ZOO_MY_ID is the allocation index. A spare inherits the departed server
+	// id, which is not that index, so write myid before the unit starts.
+	if err := seedSpareIdentity(added.Host, spec); err != nil {
 		return err
 	}
 	client := kivewasm.NewClient()
@@ -177,6 +189,155 @@ func refuseUnflaggedRemoval(catalog []string, port int) error {
 				continue
 			}
 			return fmt.Errorf("member %s is live but not in the catalog; set replace_node before removing it", server.Host)
+		}
+	}
+	return nil
+}
+
+// admitUnflaggedLeave reconfigs the ensemble down when the catalog only
+// shrinks. A join, or a catalog that already matches, is left alone. A
+// departure mixed with a join still fails in refuseUnflaggedRemoval.
+func admitUnflaggedLeave(catalog []string, port int) error {
+	configured, err := configuredEnsemble(catalog, port)
+	if err != nil {
+		return nil
+	}
+	spec, left, err := leaveMembers(configured, catalog)
+	if err != nil {
+		return err
+	}
+	if spec == "" {
+		return nil
+	}
+	if err := reconfigJoin(configured, spec, nil, port); err != nil {
+		return err
+	}
+	for _, host := range left {
+		logf("server left %s", host)
+	}
+	return nil
+}
+
+func leaveMembers(configured []zkServer, catalog []string) (spec string, left []string, err error) {
+	byHost := map[string]zkServer{}
+	for _, server := range configured {
+		byHost[server.Host] = server
+	}
+	if len(configured) == 0 {
+		return "", nil, fmt.Errorf("no ensemble member returned conf")
+	}
+	added := 0
+	members := make([]string, 0, len(catalog))
+	for _, host := range catalog {
+		server, ok := byHost[host]
+		if !ok {
+			added++
+			continue
+		}
+		members = append(members, fmt.Sprintf("server.%d=%s:%s:%s", server.ID, server.Host, server.Peer, server.Election))
+	}
+	for _, server := range configured {
+		if !contains(catalog, server.Host) {
+			left = append(left, server.Host)
+		}
+	}
+	if len(left) == 0 || added > 0 {
+		return "", nil, nil
+	}
+	return strings.Join(members, ","), left, nil
+}
+
+// admitUnflaggedJoin publishes new servers when the catalog only grows.
+// First deploy, where no member answers, stays a no-op. A departure is left
+// to refuseUnflaggedRemoval.
+func admitUnflaggedJoin(catalog []string, port int) error {
+	configured, err := configuredEnsemble(catalog, port)
+	if err != nil {
+		return nil
+	}
+	spec, added, removed, err := joinMembers(configured, catalog)
+	if err != nil {
+		return err
+	}
+	if removed > 0 || len(added) == 0 {
+		return nil
+	}
+	for _, host := range added {
+		if err := spareDataEmpty(host); err != nil {
+			return err
+		}
+	}
+	if err := reconfigJoin(configured, spec, added, port); err != nil {
+		return err
+	}
+	for _, host := range added {
+		if err := seedSpareIdentity(host, spec); err != nil {
+			return err
+		}
+		logf("server joined %s", host)
+	}
+	return nil
+}
+
+func joinMembers(configured []zkServer, catalog []string) (spec string, added []string, removed int, err error) {
+	byHost := map[string]zkServer{}
+	for _, server := range configured {
+		byHost[server.Host] = server
+		if !contains(catalog, server.Host) {
+			removed++
+		}
+	}
+	if len(configured) == 0 {
+		return "", nil, removed, fmt.Errorf("no ensemble member returned conf")
+	}
+	peer := configured[0].Peer
+	election := configured[0].Election
+	next := 0
+	for _, server := range configured {
+		if server.ID > next {
+			next = server.ID
+		}
+	}
+	members := make([]string, 0, len(catalog))
+	for _, host := range catalog {
+		server, ok := byHost[host]
+		if !ok {
+			next++
+			added = append(added, host)
+			members = append(members, fmt.Sprintf("server.%d=%s:%s:%s", next, host, peer, election))
+			continue
+		}
+		members = append(members, fmt.Sprintf("server.%d=%s:%s:%s", server.ID, server.Host, server.Peer, server.Election))
+	}
+	if removed > 0 || len(added) == 0 {
+		return "", added, removed, nil
+	}
+	return strings.Join(members, ","), added, 0, nil
+}
+
+func reconfigJoin(configured []zkServer, spec string, added []string, port int) error {
+	host := ""
+	for _, server := range configured {
+		if !hostUp(server.Host, port) {
+			continue
+		}
+		if host == "" || strings.ToLower(modeOf(server.Host, port)) == "leader" {
+			host = server.Host
+		}
+		if strings.ToLower(modeOf(server.Host, port)) == "leader" {
+			break
+		}
+	}
+	if host == "" {
+		return fmt.Errorf("no survivor available for reconfig")
+	}
+	out, err := zkCli(host, port, "reconfig -members "+spec)
+	if err != nil {
+		return fmt.Errorf("reconfig: %w (%s)", err, trimZK(out))
+	}
+	for _, addedHost := range added {
+		if !strings.Contains(out, addedHost) {
+			return fmt.Errorf("reconfig did not publish %s: %s", addedHost, trimZK(out))
 		}
 	}
 	return nil
@@ -338,7 +499,51 @@ func spareDataEmpty(host string) error {
 // spareEmptyCommand is one argv for `timeout`. The runtime prefixes
 // `sudo -E timeout N`, so a bare `if` is a syntax error (`then` is unexpected).
 func spareEmptyCommand(dir string) string {
-	script := fmt.Sprintf("if [ ! -d %s ]; then exit 0; fi; if [ -z \"$(ls -A %s)\" ]; then exit 0; fi; echo not-empty; exit 1", shQuote(dir), shQuote(dir))
+	// myid and zoo.cfg.dynamic are the identity written before start. Ensemble
+	// state (version-2, snapshots) still makes the directory not empty.
+	script := fmt.Sprintf("if [ ! -d %s ]; then exit 0; fi; leftover=$(find %s -mindepth 1 -maxdepth 1 ! -name myid ! -name zoo.cfg ! -name zoo.cfg.dynamic -print -quit); if [ -n \"$leftover\" ]; then echo not-empty; exit 1; fi; exit 0", shQuote(dir), shQuote(dir))
+	return "bash -c " + shQuote(script)
+}
+
+// seedSpareIdentity writes the published membership and this host's server id
+// before the unit starts. The image writes ZOO_MY_ID only when myid is absent,
+// and that env is the allocation index, not the id reconfig assigned.
+func seedSpareIdentity(host, spec string) error {
+	id, err := serverID(spec, host)
+	if err != nil {
+		return err
+	}
+	bucketID, err := kivewasm.NewClient().GetStoreValue("kive/bucket", "bucket_id", 0)
+	if err != nil {
+		return err
+	}
+	bucketID = strings.TrimSpace(bucketID)
+	dir := fmt.Sprintf("/opt/kive/%s/jobs/%s/data", bucketID, job())
+	body := strings.ReplaceAll(spec, ",", "\n") + "\n"
+	result, err := kivewasm.NewClient().RunSSH(host, seedIdentityCommand(dir, id, body), "", 30)
+	if err != nil {
+		return err
+	}
+	if result.ExitCode != 0 {
+		detail := strings.TrimSpace(result.Stderr + " " + result.Stdout)
+		return fmt.Errorf("seed %s server id %d: %s", host, id, detail)
+	}
+	logf("seeded %s as server.%d", host, id)
+	return nil
+}
+
+func serverID(spec, host string) (int, error) {
+	for _, server := range parseServers(strings.ReplaceAll(spec, ",", "\n")) {
+		if server.Host == host {
+			return server.ID, nil
+		}
+	}
+	return 0, fmt.Errorf("membership has no server id for %s", host)
+}
+
+func seedIdentityCommand(dir string, id int, body string) string {
+	script := fmt.Sprintf("mkdir -p %s && chown 1000:1000 %s && printf %%s %s > %s/zoo.cfg.dynamic && printf %%s %s > %s/myid && chown 1000:1000 %s/zoo.cfg.dynamic %s/myid && chmod 644 %s/zoo.cfg.dynamic %s/myid",
+		shQuote(dir), shQuote(dir), shQuote(body), shQuote(dir), shQuote(strconv.Itoa(id)+"\n"), shQuote(dir), shQuote(dir), shQuote(dir), shQuote(dir), shQuote(dir))
 	return "bash -c " + shQuote(script)
 }
 

@@ -21,6 +21,74 @@ func TestReconfigMembersSwapsRemovedHost(t *testing.T) {
 	}
 }
 
+func TestJoinMembersAddsServers(t *testing.T) {
+	configured := parseServers("server.1=192.168.1.72:30105:30106:participant\n" +
+		"server.2=192.168.1.164:30105:30106:participant\n" +
+		"server.3=192.168.1.161:30105:30106:participant\n")
+	catalog := []string{"192.168.1.72", "192.168.1.164", "192.168.1.161", "192.168.1.200", "192.168.1.201"}
+	spec, added, removed, err := joinMembers(configured, catalog)
+	if err != nil || removed != 0 {
+		t.Fatalf("spec=%s added=%v removed=%d err=%v", spec, added, removed, err)
+	}
+	want := "server.1=192.168.1.72:30105:30106,server.2=192.168.1.164:30105:30106,server.3=192.168.1.161:30105:30106,server.4=192.168.1.200:30105:30106,server.5=192.168.1.201:30105:30106"
+	if spec != want || len(added) != 2 || added[0] != "192.168.1.200" || added[1] != "192.168.1.201" {
+		t.Fatalf("spec=%s added=%v", spec, added)
+	}
+	_, _, removed, err = joinMembers(configured, []string{"192.168.1.72", "192.168.1.164"})
+	if err != nil || removed != 1 {
+		t.Fatalf("removed=%d err=%v", removed, err)
+	}
+	_, added, removed, err = joinMembers(configured, []string{"192.168.1.164", "192.168.1.72", "192.168.1.161"})
+	if err != nil || removed != 0 || len(added) != 0 {
+		t.Fatalf("reorder is not a membership change added=%v removed=%d err=%v", added, removed, err)
+	}
+}
+
+func TestJoinMembersKeepsIDsAfterReplace(t *testing.T) {
+	configured := parseServers("server.1=192.168.1.72:30105:30106:participant\n" +
+		"server.2=192.168.1.164:30105:30106:participant\n" +
+		"server.3=192.168.1.102:30105:30106:participant\n" +
+		"server.4=192.168.1.215:30105:30106:participant\n" +
+		"server.5=192.168.1.195:30105:30106:participant\n")
+	catalog := []string{"192.168.1.72", "192.168.1.164", "192.168.1.215", "192.168.1.195", "192.168.1.102", "192.168.1.200"}
+	spec, added, removed, err := joinMembers(configured, catalog)
+	if err != nil || removed != 0 || len(added) != 1 || added[0] != "192.168.1.200" {
+		t.Fatalf("spec=%s added=%v removed=%d err=%v", spec, added, removed, err)
+	}
+	if !strings.Contains(spec, "server.3=192.168.1.102:30105:30106") || !strings.Contains(spec, "server.6=192.168.1.200:30105:30106") {
+		t.Fatalf("spec=%s", spec)
+	}
+	id, err := serverID(spec, "192.168.1.102")
+	if err != nil || id != 3 {
+		t.Fatalf("id=%d err=%v", id, err)
+	}
+}
+
+func TestLeaveMembersDropsServers(t *testing.T) {
+	configured := parseServers("server.1=192.168.1.72:30105:30106:participant\n" +
+		"server.2=192.168.1.164:30105:30106:participant\n" +
+		"server.3=192.168.1.161:30105:30106:participant\n" +
+		"server.4=192.168.1.215:30105:30106:participant\n" +
+		"server.5=192.168.1.195:30105:30106:participant\n")
+	catalog := []string{"192.168.1.72", "192.168.1.164", "192.168.1.161"}
+	spec, left, err := leaveMembers(configured, catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "server.1=192.168.1.72:30105:30106,server.2=192.168.1.164:30105:30106,server.3=192.168.1.161:30105:30106"
+	if spec != want || len(left) != 2 || left[0] != "192.168.1.215" || left[1] != "192.168.1.195" {
+		t.Fatalf("spec=%s left=%v", spec, left)
+	}
+	spec, left, err = leaveMembers(configured[:3], catalog)
+	if err != nil || spec != "" || len(left) != 0 {
+		t.Fatalf("matching catalog spec=%s left=%v err=%v", spec, left, err)
+	}
+	spec, left, err = leaveMembers(configured[:3], []string{"192.168.1.72", "192.168.1.164", "192.168.1.161", "192.168.1.200"})
+	if err != nil || spec != "" || len(left) != 0 {
+		t.Fatalf("join is not a leave spec=%s left=%v err=%v", spec, left, err)
+	}
+}
+
 func TestTrimZKKeepsCliError(t *testing.T) {
 	out := "Connecting to 192.168.1.164:30104\n" +
 		"Insufficient permission : \n\n" +
@@ -50,5 +118,11 @@ func TestSpareEmptyCommandParsesUnderTimeout(t *testing.T) {
 	out, err := exec.Command("bash", "-n", "-c", wrapped).CombinedOutput()
 	if err != nil {
 		t.Fatalf("bash -n: %v\n%s\n%s", err, out, wrapped)
+	}
+	seed := seedIdentityCommand("/opt/kive/1kps4j/jobs/zookeeper/data", 3, "server.3=192.168.1.102:30106:30105\n")
+	wrapped = "sudo -E timeout 30 " + seed
+	out, err = exec.Command("bash", "-n", "-c", wrapped).CombinedOutput()
+	if err != nil {
+		t.Fatalf("seed bash -n: %v\n%s\n%s", err, out, wrapped)
 	}
 }
