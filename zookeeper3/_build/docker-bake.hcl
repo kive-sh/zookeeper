@@ -23,7 +23,7 @@ variable "ZOOKEEPER_GID" {
 }
 
 variable "IMAGE_VERSION" {
-  default = "3.9.5-golden1"
+  default = "3.9.5-golden2"
 }
 
 group "default" {

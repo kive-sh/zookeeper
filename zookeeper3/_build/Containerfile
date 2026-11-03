@@ -14,14 +14,14 @@ USER 0
 
 RUN microdnf install -y ca-certificates shadow-utils bash && \
     microdnf clean all && \
-    groupadd --gid "${ZOOKEEPER_GID}" zookeeper && \
+    groupadd --gid "${ZOOKEEPER_GID}" kive && \
     useradd --system \
       --uid "${ZOOKEEPER_UID}" \
       --gid "${ZOOKEEPER_GID}" \
-      --home-dir /home/zookeeper \
+      --home-dir /home/kive \
       --no-create-home \
       --shell /sbin/nologin \
-      zookeeper && \
+      kive && \
     install -d -o "${ZOOKEEPER_UID}" -g "${ZOOKEEPER_GID}" -m 0755 /data /datalog /logs /conf
 
 COPY --from=zk_source /opt/java/openjdk /opt/java/openjdk
