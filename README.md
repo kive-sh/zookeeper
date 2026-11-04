@@ -277,7 +277,7 @@ Ordering failures **block** deploy (fail-closed).
 
 Keep the old host in `workers.conf` but remove its job label when the member is still up. Deploy then stops the unit and leaves `./data` and `./logs` in place. `kive gc` is what deletes that tree, after the spare is healthy. Drop the host from `workers.conf` only when it is already dead, so deploy does not SSH to it.
 
-The spare is appended with the job label and must start with an empty `./data` (no snapshots or transaction logs). It inherits the departed server id. The hook writes that id to `./data/myid` and the published membership to `./data/zoo.cfg.dynamic` before the unit starts. The pod env `ZOO_MY_ID` is the allocation index and is used only when `myid` is absent, so a replaced server is not that index. The hook writes `/kive_replace_canary` before the reconfig and deletes the flag after the znode reads back from every member.
+The spare is appended with the job label and must start with an empty `./data` (no snapshots or transaction logs). It inherits the departed server id. The hook writes that id to `./data/myid` and the published membership to `./data/zoo.cfg.dynamic` before the unit starts. Start moves `./data/myid` to `./data/data/myid` when that path is missing. The pod env `ZOO_MY_ID` is the allocation index and is used only when `myid` is absent, so a replaced server is not that index. The hook writes `/kive_replace_canary` before the reconfig and deletes the flag after the znode reads back from every member.
 
 A live replacement needs three answering members. If the removed server is the leader, the hook restarts that member and waits until another member is leader, then changes the follower's address. A dead replacement needs two answering members and a leader among them. It does not wait for the stopped process. `make start` skips the restart when the only `zoo.cfg` change is `server.N`, because membership already lives in the data directory.
 
@@ -290,7 +290,7 @@ kive deploy --jobs zookeeper
 
 ## Operations
 
-SELinux hosts need `container_file_t` on `./certs`, `./data`, `./logs`, and config files (`make start` runs `chcon`; kube play also relabels hostPath `:z`). Snapshots and transaction logs live in job `./data` (`dataDir=/data`; there is no `dataLogDir`). `./logs` is the operational log (`zookeeper.log`) plus the start stamp. Both directories are rsync-protected. The console stream still goes to the `json-file` driver. TLS uses `./certs` (`quorum.pem` + `ca-trust.crt`) with quorum hostname verification. Client-cert hostname checks stay off so kive's mTLS `srvr` probe can connect. `make start` / `restart` restart the Quadlet unit when a deploy changes more than `certs/`, so a rsync that replaces `./data` or `./logs` cannot leave those mounts on deleted inodes. A cert-only deploy runs `make reload` instead.
+SELinux hosts need `container_file_t` on `./certs`, `./data`, `./logs`, and config files (`make start` runs `chcon`; kube play also relabels hostPath `:z`). Snapshots live in `./data/data` (`dataDir=/data/data`). Transaction logs live in `./data/logs` (`dataLogDir=/data/logs`). `./logs` is the operational log (`zookeeper.log`) plus the start stamp. Both directories are rsync-protected. The console stream still goes to the `json-file` driver. TLS uses `./certs` (`quorum.pem` + `ca-trust.crt`) with quorum hostname verification. Client-cert hostname checks stay off so kive's mTLS `srvr` probe can connect. `make start` / `restart` restart the Quadlet unit when a deploy changes more than `certs/`, so a rsync that replaces `./data` or `./logs` cannot leave those mounts on deleted inodes. A cert-only deploy runs `make reload` instead.
 
 Never restart a majority of nodes at once.
 
@@ -300,7 +300,7 @@ Never restart a majority of nodes at once.
 |---------|-------|
 | No quorum / no leader | `hook_cluster_status`; metrics `up`; runbook `zookeeper_quorum_at_risk` |
 | `Mode=looking` forever / health stuck on first node | Ensure `max_concurrent_starts: 0`; start all members before expecting quorum |
-| `Snapshot directory has log files` / crash loop after a data wipe | Transaction logs belong in `./data/version-2`. `make start` (and the container entrypoint) move leftover `log.*` from `./logs/version-2` or `./datalog` into `./data/version-2`. `./logs` is only the operational log |
+| `Snapshot directory has log files` / `Cannot write to data directory` | Snapshots belong in `./data/data/version-2` and transaction logs in `./data/logs/version-2`. `make start` creates both as uid 1000. It and the container entrypoint move leftover `log.*` from `./logs/version-2`, `./datalog`, or `./data/version-2` into `./data/logs/version-2`, and leftover `snapshot.*` into `./data/data/version-2`. `./logs` is only the operational log |
 | HTTP readiness timeout after metrics-acl | kive probes `/metrics` from the CLI host. Add that IP in `workspace/bucket.conf`: `metrics_acl_extra_ips("…")` |
 | Heap pressure | Raise `memory` reservation; runbook `zookeeper_jvm_memory_high` |
 | OOM / cgroup kill | Confirm `$M` is RAM available to ZK; the pod memory limit `$M` covers heap (50%) + native |

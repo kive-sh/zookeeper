@@ -13,18 +13,29 @@ if [ ! -f /conf/certs/ca-trust.crt ]; then
   exit 1
 fi
 
-# Transaction logs live in dataDir. Older builds wrote them to /logs
-# (dataLogDir) or /datalog. Move those log.* files once. Leave the
-# operational log and the start stamp in /logs.
-mkdir -p /data/version-2
+# Snapshots live in /data/data. Transaction logs live in /data/logs.
+# Older builds wrote both under /data, or txn logs under /logs or /datalog.
+# Leave the operational log and the start stamp in /logs.
+# This process is uid 1000 and cannot chown a root-owned directory.
+# make start owns ./data/data and ./data/logs before the container runs.
+mkdir -p /data/data/version-2 /data/logs/version-2
 shopt -s nullglob
-for src in /logs/version-2 /datalog/version-2 /data/datalog/version-2; do
+for src in /logs/version-2 /datalog/version-2 /data/version-2 /data/datalog/version-2; do
   files=("${src}"/log.*)
   if ((${#files[@]})) && [ -e "${files[0]}" ]; then
-    echo "migrating ${#files[@]} txnlog file(s) from ${src} to /data/version-2" >&2
-    mv -- "${files[@]}" /data/version-2/
+    echo "migrating ${#files[@]} txnlog file(s) from ${src} to /data/logs/version-2" >&2
+    mv -- "${files[@]}" /data/logs/version-2/
   fi
 done
+snaps=(/data/version-2/snapshot.*)
+if ((${#snaps[@]})) && [ -e "${snaps[0]}" ]; then
+  echo "migrating ${#snaps[@]} snapshot file(s) from /data/version-2 to /data/data/version-2" >&2
+  mv -- "${snaps[@]}" /data/data/version-2/
+fi
+if [ -f /data/myid ] && [ ! -e /data/data/myid ]; then
+  echo "migrating /data/myid to /data/data/myid" >&2
+  mv -- /data/myid /data/data/myid
+fi
 
 # zoo.cfg is a read-only mount. Reconfig writes a versioned membership file
 # (zoo.cfg.dynamic.<zxid>) and points the data-dir zoo.cfg at it. A later

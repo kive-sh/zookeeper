@@ -44,9 +44,9 @@ spec:
         - name: ZOO_MY_ID
           value: "{{ add (int (get (printf "kive/job/[[job_name]]/worker/%s" .WorkerIP) "[[job_name]]_allocation_index" 0)) 1 }}"
         - name: ZOO_DATA_DIR
-          value: /data
+          value: /data/data
         - name: ZOO_DATA_LOG_DIR
-          value: /data
+          value: /data/logs
         - name: ZOO_LOG_DIR
           value: /logs
         - name: JVMFLAGS

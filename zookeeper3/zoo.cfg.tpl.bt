@@ -10,8 +10,10 @@
 tickTime=2000
 initLimit=10
 syncLimit=5
-dataDir=/data
-# Snapshots and transaction logs share ./data. ./logs is the operational log.
+dataDir=/data/data
+dataLogDir=/data/logs
+# Snapshots live in ./data/data. Transaction logs live in ./data/logs.
+# ./logs is the operational log.
 secureClientPort={{ get "kive/bucket" "[[job_name]]_port_client" 0 }}
 4lw.commands.whitelist=srvr,stat,mntr,ruok,conf
 maxClientCnxns={{ $maxCnxns }}
