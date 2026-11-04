@@ -11,9 +11,7 @@ tickTime=2000
 initLimit=10
 syncLimit=5
 dataDir=/data
-dataLogDir=/logs
-# Snapshots in ./data; transaction logs in ./logs (kive rsync-protects both).
-# Process logs go to stderr (json-file).
+# Snapshots and transaction logs share ./data. ./logs is the operational log.
 secureClientPort={{ get "kive/bucket" "[[job_name]]_port_client" 0 }}
 4lw.commands.whitelist=srvr,stat,mntr,ruok,conf
 maxClientCnxns={{ $maxCnxns }}

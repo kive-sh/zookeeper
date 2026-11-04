@@ -58,7 +58,6 @@ files {
   data { uid(1000); gid(1000); recurse(true); selinux("container_file_t"); };
   logs { uid(1000); gid(1000); recurse(true); selinux("container_file_t"); };
   kube { path("kube.yml"); selinux("container_file_t"); };
-  txn { path("logs/version-2"); uid(1000); gid(1000); recurse(true); };
   metrics { path("metrics-acl.sh"); mode("0755"); };
   tune { path("tune-host.sh"); mode("0755"); };
 };

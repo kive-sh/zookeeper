@@ -10,12 +10,27 @@
 <configuration>
   <property name="zookeeper.console.threshold" value="${zookeeper.console.threshold:-INFO}" />
 
+  <property name="zookeeper.log.pattern" value="%d{ISO8601} [myid:%X{myid}] - %-5level [%thread:%logger{63}@%line] - %msg%n" />
+
   <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
     <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
       <level>${zookeeper.console.threshold}</level>
     </filter>
     <encoder>
-      <pattern>%d{ISO8601} [myid:%X{myid}] - %-5level [%thread:%logger{63}@%line] - %msg%n</pattern>
+      <pattern>${zookeeper.log.pattern}</pattern>
+    </encoder>
+  </appender>
+
+  <appender name="ROLLING" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <file>/logs/zookeeper.log</file>
+    <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+      <fileNamePattern>/logs/zookeeper.%d{yyyy-MM-dd}.%i.log</fileNamePattern>
+      <maxFileSize>64MB</maxFileSize>
+      <maxHistory>7</maxHistory>
+      <totalSizeCap>512MB</totalSizeCap>
+    </rollingPolicy>
+    <encoder>
+      <pattern>${zookeeper.log.pattern}</pattern>
     </encoder>
   </appender>
 
@@ -31,5 +46,6 @@
 
   <root level="${zookeeper.root.logger:-INFO}">
     <appender-ref ref="CONSOLE" />
+    <appender-ref ref="ROLLING" />
   </root>
 </configuration>

@@ -46,9 +46,9 @@ spec:
         - name: ZOO_DATA_DIR
           value: /data
         - name: ZOO_DATA_LOG_DIR
-          value: /logs
+          value: /data
         - name: ZOO_LOG_DIR
-          value: /tmp
+          value: /logs
         - name: JVMFLAGS
           value: "-Xms{{ $heap }} -Xmx{{ $heap }}"
         - name: ZOO_METRICS_PROVIDER_CLASS_NAME

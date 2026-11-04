@@ -13,16 +13,16 @@ if [ ! -f /conf/certs/ca-trust.crt ]; then
   exit 1
 fi
 
-# Existing clusters stored txnlogs in dataDir. ZK 3.8+ refuses to start when
-# dataLogDir is split and dataDir/version-2 still contains log.* files.
-# Host ./logs is rsync-protected (same as ./data); ./datalog is not.
-mkdir -p /logs/version-2
+# Transaction logs live in dataDir. Older builds wrote them to /logs
+# (dataLogDir) or /datalog. Move those log.* files once. Leave the
+# operational log and the start stamp in /logs.
+mkdir -p /data/version-2
 shopt -s nullglob
-for src in /data/version-2 /datalog/version-2 /data/datalog/version-2; do
+for src in /logs/version-2 /datalog/version-2 /data/datalog/version-2; do
   files=("${src}"/log.*)
   if ((${#files[@]})) && [ -e "${files[0]}" ]; then
-    echo "migrating ${#files[@]} txnlog file(s) from ${src} to /logs/version-2" >&2
-    mv -- "${files[@]}" /logs/version-2/
+    echo "migrating ${#files[@]} txnlog file(s) from ${src} to /data/version-2" >&2
+    mv -- "${files[@]}" /data/version-2/
   fi
 done
 

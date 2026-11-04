@@ -290,7 +290,7 @@ kive deploy --jobs zookeeper
 
 ## Operations
 
-SELinux hosts need `container_file_t` on `./certs`, `./data`, `./logs`, and config files (`make start` runs `chcon`; kube play also relabels hostPath `:z`). Snapshots live in job `./data` (`dataDir=/data`); transaction logs in `./logs` (`dataLogDir=/logs`). Both directories are rsync-protected. Process logs go to the `json-file` driver (readable by the node agent). TLS uses `./certs` (`quorum.pem` + `ca-trust.crt`) with quorum hostname verification. Client-cert hostname checks stay off so kive's mTLS `srvr` probe can connect. `make start` / `restart` restart the Quadlet unit when a deploy changes more than `certs/`, so a rsync that replaces `./data` or `./logs` cannot leave those mounts on deleted inodes. A cert-only deploy runs `make reload` instead.
+SELinux hosts need `container_file_t` on `./certs`, `./data`, `./logs`, and config files (`make start` runs `chcon`; kube play also relabels hostPath `:z`). Snapshots and transaction logs live in job `./data` (`dataDir=/data`; there is no `dataLogDir`). `./logs` is the operational log (`zookeeper.log`) plus the start stamp. Both directories are rsync-protected. The console stream still goes to the `json-file` driver. TLS uses `./certs` (`quorum.pem` + `ca-trust.crt`) with quorum hostname verification. Client-cert hostname checks stay off so kive's mTLS `srvr` probe can connect. `make start` / `restart` restart the Quadlet unit when a deploy changes more than `certs/`, so a rsync that replaces `./data` or `./logs` cannot leave those mounts on deleted inodes. A cert-only deploy runs `make reload` instead.
 
 Never restart a majority of nodes at once.
 
@@ -300,7 +300,7 @@ Never restart a majority of nodes at once.
 |---------|-------|
 | No quorum / no leader | `hook_cluster_status`; metrics `up`; runbook `zookeeper_quorum_at_risk` |
 | `Mode=looking` forever / health stuck on first node | Ensure `max_concurrent_starts: 0`; start all members before expecting quorum |
-| `Snapshot directory has log files` / crash loop after splitting txnlogs | `make start` (and the container entrypoint) move `log.*` from `./data/version-2` (or leftover `./datalog`) into `./logs/version-2` |
+| `Snapshot directory has log files` / crash loop after a data wipe | Transaction logs belong in `./data/version-2`. `make start` (and the container entrypoint) move leftover `log.*` from `./logs/version-2` or `./datalog` into `./data/version-2`. `./logs` is only the operational log |
 | HTTP readiness timeout after metrics-acl | kive probes `/metrics` from the CLI host. Add that IP in `workspace/bucket.conf`: `metrics_acl_extra_ips("…")` |
 | Heap pressure | Raise `memory` reservation; runbook `zookeeper_jvm_memory_high` |
 | OOM / cgroup kill | Confirm `$M` is RAM available to ZK; the pod memory limit `$M` covers heap (50%) + native |

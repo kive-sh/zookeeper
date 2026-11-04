@@ -18,18 +18,20 @@ include quadlet.mk
 
 # quorum.pem is the cert and key in one file, staged with the other certs.
 # Deploy owns certs, config, data, and logs as uid 1000.
+# Txn logs belong in ./data. Move any log.* left in ./logs by the old dataLogDir.
 fix-certs-perms: require-files
-	@if [ -d ./data/version-2 ] && ls ./data/version-2/log.* >/dev/null 2>&1; then \
-		echo "migrating ZooKeeper txnlogs ./data/version-2 -> ./logs/version-2"; \
-		mv ./data/version-2/log.* ./logs/version-2/; \
+	@mkdir -p ./data/version-2
+	@if [ -d ./logs/version-2 ] && ls ./logs/version-2/log.* >/dev/null 2>&1; then \
+		echo "migrating ZooKeeper txnlogs ./logs/version-2 -> ./data/version-2"; \
+		mv ./logs/version-2/log.* ./data/version-2/; \
 	fi
 	@if [ -d ./datalog/version-2 ] && ls ./datalog/version-2/log.* >/dev/null 2>&1; then \
-		echo "migrating leftover ./datalog txnlogs -> ./logs/version-2"; \
-		mv ./datalog/version-2/log.* ./logs/version-2/; \
+		echo "migrating leftover ./datalog txnlogs -> ./data/version-2"; \
+		mv ./datalog/version-2/log.* ./data/version-2/; \
 	fi
 	@if [ -d ./data/datalog/version-2 ] && ls ./data/datalog/version-2/log.* >/dev/null 2>&1; then \
-		echo "migrating leftover ./data/datalog txnlogs -> ./logs/version-2"; \
-		mv ./data/datalog/version-2/log.* ./logs/version-2/; \
+		echo "migrating leftover ./data/datalog txnlogs -> ./data/version-2"; \
+		mv ./data/datalog/version-2/log.* ./data/version-2/; \
 	fi
 
 start: fix-certs-perms
