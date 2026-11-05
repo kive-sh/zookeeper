@@ -1,4 +1,4 @@
-version("1.2.1")
+version("1.2.2")
 description("Apache ZooKeeper ensemble (TLS client + quorum) for Patroni DCS")
 reload_globs("certs/**")
 selectors("[[job_name]]")

@@ -2,7 +2,7 @@
 
 Apache ZooKeeper 3.9 ensemble with TLS-only client and quorum ports. Suitable as Patroni's DCS.
 
-**Version:** 1.2.1
+**Version:** 1.2.2
 
 Image: `<image_registry>/zookeeper:3.9.5-golden2` (runs as uid/gid 1000).
 `latest` is published as a convenience alias but is not used for deployment.
