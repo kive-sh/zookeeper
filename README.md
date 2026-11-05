@@ -76,7 +76,7 @@ the same change.
 | **Health** | Readiness: metrics HTTP + TLS `srvr` Mode (`tcp` probe). 3 or 5: majority + one leader in `hook_health_check`. One worker: Mode via `tcp` probe only | `health_check` + `hook_health_check` |
 | **Quorum alert** | Works for 3+ odd sizes | `count(up==1) < floor(count(up)/2)+1` |
 | **Image** | Golden registry image | `<image_registry>/zookeeper:3.9.5-golden2` |
-| **Host OS** | Dedicated-worker sysctl / limits / THP | `tune-host.sh` on `make start`/`restart` |
+| **Host OS** | Dedicated-worker sysctl / limits / THP | `tune-host.sh` on `make start`/`restart`; shared TCP baseline |
 
 **Recommended reservation** — `job zookeeper { memory(...) }` is the RAM **available to ZooKeeper**, not whole VM RAM (OS/coroot are already excluded). Both **memory** and **cpu** come from kive (`bucket.jobs.conf` → build → `kive/job/zookeeper/{memory,cpu}`). `cpu` is placement plus a CPU request in millicores; it is **not** a Podman CFS quota. Podman kube play does not apply `cpu-shares` from that request. Do not hardcode limits in kube.yml outside those KV values. This job does **not** subtract a host slice from `$M`.
 
@@ -163,6 +163,10 @@ vm_overcommit_memory("0");
 | `vm.overcommit_memory` | `vars/bucket` `vm_overcommit_memory` (default **2**) | `2` dedicated; use **0** on shared test/accept VMs |
 | `vm.overcommit_ratio` | `vars/bucket` `vm_overcommit_ratio` (default **80**) | Cap commit charge when mode is `2` |
 | `fs.file-max` / `fs.aio-max-nr` | raised | Headroom for connections / async I/O |
+| `net.core.somaxconn` / `tcp_max_syn_backlog` | 4096 | Listen backlog. Same value in every kit drop-in |
+| `net.ipv4.tcp_retries2` | 5 | Drop a dead peer in tens of seconds |
+| `net.ipv4.tcp_tw_reuse` | 1 | Reuse `TIME_WAIT` sockets for new outbound connections |
+| `tcp_keepalive_time` / `intvl` / `probes` | 60 / 10 / 6 | Host default for sockets that set `SO_KEEPALIVE` |
 | Transparent Huge Pages | `never` | Avoid latency spikes; Quadlet `ExecStartPre` (runs on boot too) |
 | `/etc/security/limits.d/99-kive-zookeeper.conf` | nofile/nproc 65536 | Host login/process ceilings |
 
@@ -171,7 +175,7 @@ vm_overcommit_memory("0");
 Verify on a worker after deploy:
 
 ```bash
-sysctl vm.swappiness vm.overcommit_memory vm.dirty_ratio
+sysctl vm.swappiness vm.overcommit_memory vm.dirty_ratio net.ipv4.tcp_retries2 net.core.somaxconn
 cat /sys/kernel/mm/transparent_hugepage/enabled
 sudo podman exec "$(sudo podman ps --format '{{.Names}}' | grep -E '[0-9a-z]+-zookeeper$' | head -1)" bash -c 'ulimit -n'
 ```

@@ -65,6 +65,13 @@ vm.overcommit_memory = ${OVERCOMMIT_MEMORY}
 vm.overcommit_ratio = ${OVERCOMMIT_RATIO}
 fs.file-max = 2097152
 fs.aio-max-nr = 1048576
+net.core.somaxconn = 4096
+net.ipv4.tcp_max_syn_backlog = 4096
+net.ipv4.tcp_retries2 = 5
+net.ipv4.tcp_tw_reuse = 1
+net.ipv4.tcp_keepalive_time = 60
+net.ipv4.tcp_keepalive_intvl = 10
+net.ipv4.tcp_keepalive_probes = 6
 EOF
 
 if sysctl --system >/dev/null 2>&1; then
