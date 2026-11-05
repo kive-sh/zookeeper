@@ -67,13 +67,13 @@ jobs:
             zip_path="dist/${zip_name}"
             sha_path="dist/${zip_name}.sha256"
             if gh release view "$tag" >/dev/null 2>&1; then
-              gh release upload "$tag" "$zip_path" "$sha_path" --clobber
-            else
-              gh release create "$tag" \
-                "$zip_path" \
-                "$sha_path" \
-                --title "${job} ${version}" \
-                --notes "$(printf '%s\n' "Public job archive for ${job} ${version}." "" "SHA-256" "$(cat "$sha_path")")"
+              echo "kit: ${tag} already published"
+              continue
             fi
+            gh release create "$tag" \
+              "$zip_path" \
+              "$sha_path" \
+              --title "${job} ${version}" \
+              --notes "$(printf '%s\n' "Public job archive for ${job} ${version}." "" "SHA-256" "$(cat "$sha_path")")"
             echo "kit: release ${tag}"
           done < dist/release.list
