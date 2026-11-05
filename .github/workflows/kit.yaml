@@ -16,12 +16,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Checkout kive
-        uses: actions/checkout@v4
-        with:
-          repository: kive-sh/kive
-          path: kive
-
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
@@ -29,8 +23,6 @@ jobs:
 
       - name: Build public zips
         run: make zip
-        env:
-          KIVE_GO: ${{ github.workspace }}/kive
 
       - name: Publish releases
         if: github.event_name != 'pull_request'
