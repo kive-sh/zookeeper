@@ -1,5 +1,5 @@
 # Public job zips named from version() in the job manifest.
-# KIVE_GO is the engine checkout. When it is absent, public-zip uses sdk/kivewasm.
+# KIVE_GO is the engine checkout used to rebuild public hook modules.
 KIVE_GO ?= $(abspath $(CURDIR)/../../kive-go)
 
 .PHONY: zip

@@ -103,11 +103,7 @@ for hooks in sorted(p for p in stage.glob("*/_hooks") if p.is_dir()):
     else:
         target = (src.parent / match.group(2)).resolve()
         if not target.is_dir():
-            vendored = (root / "sdk" / "kivewasm").resolve()
-            if vendored.is_dir():
-                target = vendored
-            else:
-                raise SystemExit(f"public-zip: kivewasm replace missing: {target}")
+            raise SystemExit(f"public-zip: kivewasm replace missing: {target}")
     new_rel = os.path.relpath(target, dst.parent)
     dst.write_text(rel_re.sub(lambda found: found.group(1) + new_rel, text, count=1))
     marker = hooks / ".rebuild-public-wasm"
