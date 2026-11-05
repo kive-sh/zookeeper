@@ -13,7 +13,8 @@ import (
 
 func main() {
 	var code int
-	switch kivewasm.HookName() {
+	name := kivewasm.HookName()
+	switch name {
 	case "hook_health_check":
 		code = runHealth()
 	case "hook_plan_order":
@@ -22,11 +23,14 @@ func main() {
 		code = runStatus()
 	case "hook_replace_node":
 		code = runReplaceNode()
-	case "hook_replicate_check":
-		code = runReplicateCheck()
 	default:
-		fmt.Fprintf(os.Stderr, "unknown hook %s\n", kivewasm.HookName())
-		code = 1
+		extra, ok := dispatchExtra(name)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "unknown hook %s\n", name)
+			code = 1
+			break
+		}
+		code = extra
 	}
 	os.Exit(code)
 }

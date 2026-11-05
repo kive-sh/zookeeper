@@ -203,12 +203,12 @@ Hostname verification is off (CN-only certs); leave as follow-up if SANs are add
 | `hook_health_check` | readiness | Ensemble majority + one leader (every allocation; local Mode is the `tcp` probe) |
 | `hook_cluster_status` | CLI | Leader/followers via 4lw `srvr` |
 | `hook_replace_node` | cli, pre_deploy, post_deploy | CLI sets `replace_node=requested`. The next deploy reconfigures one follower |
-| `hook_replicate_check` | cli | Create one znode on the leader and `get` it from each follower |
+| `hook_test_replicate_check` | cli | Create one znode on the leader and `get` it from each follower |
 
 ```bash
 kive hooks hook_cluster_status zookeeper
 kive hooks hook_plan_order zookeeper
-kive hooks hook_replicate_check zookeeper
+kive hooks hook_test_replicate_check zookeeper
 ```
 
 ## Health check

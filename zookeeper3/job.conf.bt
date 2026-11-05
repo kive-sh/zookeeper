@@ -93,6 +93,6 @@ hook hook_plan_order {
 hook hook_replace_node {
   executed_on("cli", "pre_deploy", "post_deploy")
 }
-hook hook_replicate_check {
+hook hook_test_replicate_check {
   executed_on("cli")
 }
