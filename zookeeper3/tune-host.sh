@@ -67,6 +67,9 @@ fs.file-max = 2097152
 fs.aio-max-nr = 1048576
 net.core.somaxconn = 4096
 net.ipv4.tcp_max_syn_backlog = 4096
+# tcp_retries2=5 drops a dead quorum peer in tens of seconds so failover is
+# not stuck behind the Linux default (~15 min). It is host-wide and can also
+# reset a slow but live connection under loss or high latency. Intentional.
 net.ipv4.tcp_retries2 = 5
 net.ipv4.tcp_tw_reuse = 1
 net.ipv4.tcp_keepalive_time = 60

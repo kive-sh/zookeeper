@@ -2,7 +2,7 @@
 
 Apache ZooKeeper 3.9 ensemble with TLS-only client and quorum ports. Suitable as Patroni's DCS.
 
-**Version:** 1.2.2
+**Version:** 1.2.3
 
 Image: `<image_registry>/zookeeper:3.9.5-golden2` (runs as uid/gid 1000).
 `latest` is published as a convenience alias but is not used for deployment.
@@ -65,7 +65,7 @@ the same change.
 | **CPU budget** | CPU request millicores from kive reservation | `[zookeeper] cpu` → KV `cpu` (MHz) → `clamp(2, 262144, mhz)`. No CFS quota |
 | **memory limit** | Hard cgroup ceil | `$M` (= KV `memory`) |
 | **memory request** | Soft reserve | `min_memory_mb` |
-| **JVM heap** | 50% of `$M` for heap; remainder Netty/native | `max(256, min(⌊$M/2⌋, 4096))` |
+| **JVM heap** | 50% of `$M` for heap; remainder Netty/native. `-Xms=-Xmx` so the heap does not resize. Cap is 4 GB even when `$M` is 8 GB, which bounds GC pauses; more memory does not grow the heap past that cap | `max(256, min(⌊$M/2⌋, 4096))` |
 | **maxClientCnxns** | Scale sessions with available RAM | `clamp(60, 200, ⌊$M/32⌋)` |
 | **CPU request** | Placement millicores (not a cap) | `clamp(2, 262144, cpu_mhz)` |
 | **ulimits** | Avoid FD / process exhaustion | nofile/nproc 65536 |
@@ -87,6 +87,8 @@ job zookeeper {
   memory("1024 mb");    # available to ZK, not whole VM
   cpu("1200 mhz");
   role("leader");
+  # optional dedicated txn-log disk, mounted at /data/logs
+  # data_log_dir("/mnt/zk-txn");
 }
 ```
 
@@ -103,6 +105,7 @@ heap caps at 4 GB. Raising either value requires `kive build && kive deploy --jo
 | Image | `<image_registry>/zookeeper:3.9.5-golden2` |
 | `max_concurrent_starts` | **0** (all new nodes at once — required for quorum) |
 | `max_concurrent_restarts` | **1** (rolling; never restart a majority together) |
+| `auto_update` | `true`. Podman auto-update restarts the unit when the pinned image digest changes, still one node at a time. Pin the image and set `auto_update(false)` on a production bucket that must not restart on a registry push. |
 | `min_allocations_count` | `role("leader", [1, 3, 5])` |
 
 ### Container
@@ -164,7 +167,7 @@ vm_overcommit_memory("0");
 | `vm.overcommit_ratio` | `vars/bucket` `vm_overcommit_ratio` (default **80**) | Cap commit charge when mode is `2` |
 | `fs.file-max` / `fs.aio-max-nr` | raised | Headroom for connections / async I/O |
 | `net.core.somaxconn` / `tcp_max_syn_backlog` | 4096 | Listen backlog. Same value in every kit drop-in |
-| `net.ipv4.tcp_retries2` | 5 | Drop a dead peer in tens of seconds |
+| `net.ipv4.tcp_retries2` | 5 | Drop a dead quorum peer in tens of seconds instead of the Linux default (~15 min). Host-wide. A slow but live connection can be reset under loss or high latency. Intentional. |
 | `net.ipv4.tcp_tw_reuse` | 1 | Reuse `TIME_WAIT` sockets for new outbound connections |
 | `tcp_keepalive_time` / `intvl` / `probes` | 60 / 10 / 6 | Host default for sockets that set `SO_KEEPALIVE` |
 | Transparent Huge Pages | `never` | Avoid latency spikes; Quadlet `ExecStartPre` (runs on boot too) |
@@ -222,7 +225,7 @@ Manifest probes + hook:
 - HTTP GET `/metrics` on `<job>_port_metrics` (plain HTTP — safe to probe)
 - readiness `tcp`: TLS `srvr` Mode on this node (`scheme("tls")` + `client_cert("quorum")` + `expect_re`)
 - `hook_health_check`: ensemble majority + one leader (cluster formation; every allocation; skipped for single-node)
-- Wait: 60 × 2s
+- Wait: 90 × 2s (180s, same as `kube start_sec`, so a slow reboot can pass `srvr` before readiness gives up)
 
 Do **not** TCP-probe `<job>_port_client`: it is TLS-only. A bare TCP connect triggers Netty
 `SslHandler` handshake failure and noisy `CertificateVerifier` / `zkServer is null` NPEs
@@ -294,7 +297,9 @@ kive deploy --jobs zookeeper
 
 ## Operations
 
-SELinux hosts need `container_file_t` on `./certs`, `./data`, `./logs`, and config files (`make start` runs `chcon`; kube play also relabels hostPath `:z`). Snapshots live in `./data/data` (`dataDir=/data/data`). Transaction logs live in `./data/logs` (`dataLogDir=/data/logs`). `./logs` is the operational log (`zookeeper.log`) plus the start stamp. Both directories are rsync-protected. The console stream still goes to the `json-file` driver. TLS uses `./certs` (`quorum.pem` + `ca-trust.crt`) with quorum hostname verification. Client-cert hostname checks stay off so kive's mTLS `srvr` probe can connect. `make start` / `restart` restart the Quadlet unit when a deploy changes more than `certs/`, so a rsync that replaces `./data` or `./logs` cannot leave those mounts on deleted inodes. A cert-only deploy runs `make reload` instead.
+SELinux hosts need `container_file_t` on `./certs`, `./data`, `./logs`, and config files (`make start` runs `chcon`; kube play also relabels hostPath `:z`). Snapshots live in `./data/data` (`dataDir=/data/data`). Transaction logs live in `./data/logs` (`dataLogDir=/data/logs`) on the same disk as snapshots. ZooKeeper prefers a dedicated device for the txn log. Set `data_log_dir("/mnt/zk-txn")` on the job to mount that host path at `/data/logs` (type `Directory`, so it must already exist). The engine only labels paths under the job directory, so create it as uid 1000 and `chcon -R -t container_file_t` before the first start. Leave the setting unset in the lab; `./data/logs` stays on the data volume. `./logs` is the operational log (`zookeeper.log`) plus the start stamp. Both job directories are rsync-protected.
+
+The container entrypoint keeps `dynamicConfigFile` in `./data/zoo.cfg`. If that pointer is set and the target file is missing or empty, the process exits. It does not rewrite the bootstrap `zoo.cfg.dynamic`, which would drop members that joined after the first boot. The console stream still goes to the `json-file` driver. TLS uses `./certs` (`quorum.pem` + `ca-trust.crt`) with quorum hostname verification. Client-cert hostname checks stay off so kive's mTLS `srvr` probe can connect. `make start` / `restart` restart the Quadlet unit when a deploy changes more than `certs/`, so a rsync that replaces `./data` or `./logs` cannot leave those mounts on deleted inodes. A cert-only deploy runs `make reload` instead.
 
 Never restart a majority of nodes at once.
 
@@ -306,7 +311,8 @@ Never restart a majority of nodes at once.
 | `Mode=looking` forever / health stuck on first node | Ensure `max_concurrent_starts: 0`; start all members before expecting quorum |
 | `Snapshot directory has log files` / `Cannot write to data directory` | Snapshots belong in `./data/data/version-2` and transaction logs in `./data/logs/version-2`. `make start` creates both as uid 1000. It and the container entrypoint move leftover `log.*` from `./logs/version-2`, `./datalog`, or `./data/version-2` into `./data/logs/version-2`, and leftover `snapshot.*` into `./data/data/version-2`. `./logs` is only the operational log |
 | HTTP readiness timeout after metrics-acl | kive probes `/metrics` from the CLI host. Add that IP in `workspace/bucket.conf`: `metrics_acl_extra_ips("…")` |
-| Heap pressure | Raise `memory` reservation; runbook `zookeeper_jvm_memory_high` |
+| Heap pressure | Raise `memory` reservation; heap is `Xms=Xmx`, 50% of `$M`, cap 4 GB. Past 4 GB the heap does not grow, so GC pauses stay bounded and extra RAM is for native/Netty. Runbook `zookeeper_jvm_memory_high` |
+| Start refused: `dynamicConfigFile=... is missing or empty` | Do not delete the versioned `zoo.cfg.dynamic.*` the data-dir `zoo.cfg` points at. Restoring that file keeps post-bootstrap members. Rewriting it from the rendered `zoo.cfg` drops them |
 | OOM / cgroup kill | Confirm `$M` is RAM available to ZK; the pod memory limit `$M` covers heap (50%) + native |
 | Alerts never fire on scrape | Ensure scrape leaves `up` un-prefixed |
 | Netty `zkServer is null` NPE spam | Something plain-TCP’d the TLS client port — use metrics HTTP + mTLS `srvr` only |

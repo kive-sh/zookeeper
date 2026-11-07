@@ -41,18 +41,28 @@ fi
 # (zoo.cfg.dynamic.<zxid>) and points the data-dir zoo.cfg at it. A later
 # start rebuilds that zoo.cfg, so keep the pointer. Resetting it to the
 # first-boot zoo.cfg.dynamic drops every server that joined after bootstrap.
-dynamic=/data/zoo.cfg.dynamic
+#
+# A pointer that is already set is authoritative. If its target is missing or
+# empty, refuse to start. Do not fall back to the bootstrap membership.
+dynamic=""
 if [ -f /data/zoo.cfg ]; then
   pointed=$(awk -F= '/^dynamicConfigFile=/{print $2; exit}' /data/zoo.cfg)
-  if [ -n "$pointed" ] && [ -s "$pointed" ]; then
+  if [ -n "$pointed" ]; then
+    if [ ! -s "$pointed" ]; then
+      echo "refusing to start: dynamicConfigFile=${pointed} is missing or empty; will not reset membership to the bootstrap zoo.cfg.dynamic" >&2
+      exit 1
+    fi
     dynamic=$pointed
   fi
 fi
-if [ "$dynamic" = /data/zoo.cfg.dynamic ] && [ ! -s /data/zoo.cfg.dynamic ]; then
-  grep -E '^server\.[0-9]+=' /conf/zoo.cfg > /data/zoo.cfg.dynamic
+if [ -z "$dynamic" ]; then
+  dynamic=/data/zoo.cfg.dynamic
   if [ ! -s /data/zoo.cfg.dynamic ]; then
-    echo "zoo.cfg has no server.N lines" >&2
-    exit 1
+    grep -E '^server\.[0-9]+=' /conf/zoo.cfg > /data/zoo.cfg.dynamic
+    if [ ! -s /data/zoo.cfg.dynamic ]; then
+      echo "zoo.cfg has no server.N lines" >&2
+      exit 1
+    fi
   fi
 fi
 grep -v -E '^server\.[0-9]+=' /conf/zoo.cfg | grep -v -E '^dynamicConfigFile=' > /data/zoo.cfg

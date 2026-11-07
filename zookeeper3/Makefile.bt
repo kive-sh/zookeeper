@@ -19,6 +19,10 @@ include quadlet.mk
 # quorum.pem is the cert and key in one file, staged with the other certs.
 # Deploy owns certs, config, data, and logs as uid 1000.
 # Snapshots belong in ./data/data. Txn logs belong in ./data/logs.
+# data_log_dir in the bucket job block mounts another host path at /data/logs
+# and hides this directory. That path is outside the job tree, so this target
+# does not create or label it. The operator must chown it to uid 1000 and
+# chcon -t container_file_t before the first start.
 # This target runs as root, so chown the directories it creates.
 fix-certs-perms: require-files
 	@mkdir -p ./data/data/version-2 ./data/logs/version-2

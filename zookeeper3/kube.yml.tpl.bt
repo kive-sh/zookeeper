@@ -14,6 +14,11 @@
 {{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
 {{- $image := printf "%s/zookeeper:3.9.5-golden2" $imageRegistry -}}
 {{- $metricsPort := get "kive/bucket" "[[job_name]]_port_metrics" 0 -}}
+{{- /* Optional dedicated txn-log disk. Empty keeps /data/logs on the data volume.
+      The engine only SELinux-labels paths under the job directory, so an
+      external path must be created, chowned to 1000, and labeled
+      container_file_t by the operator before start. */ -}}
+{{- $dataLogHost := trim (getOptional "vars/bucket/job/[[job_name]]" "data_log_dir" 0) -}}
 apiVersion: v1
 kind: Pod
 metadata:
@@ -88,6 +93,10 @@ spec:
           readOnly: true
         - name: data
           mountPath: /data
+        {{- if ne $dataLogHost "" }}
+        - name: datalog
+          mountPath: /data/logs
+        {{- end }}
         - name: logs
           mountPath: /logs
   volumes:
@@ -111,6 +120,12 @@ spec:
       hostPath:
         path: {{ .JobPath }}/data
         type: DirectoryOrCreate
+    {{- if ne $dataLogHost "" }}
+    - name: datalog
+      hostPath:
+        path: {{ $dataLogHost }}
+        type: Directory
+    {{- end }}
     - name: logs
       hostPath:
         path: {{ .JobPath }}/logs
