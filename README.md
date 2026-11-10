@@ -253,6 +253,25 @@ Observe → Dashboards. Chart pages are Markdown (`*.md`, default window 15m); t
 | `debugging.md` | list | Outstanding requests, pending syncs, elections, descriptors, and data growth |
 | `node_detail.md` | detail | Per-node drill-down linked from ensemble, including outstanding requests, pending syncs, and ephemeral znodes |
 
+## Local
+
+One node, same image and TLS as the Quadlet pod. From this kit:
+
+```bash
+zookeeper3/dev/up.sh
+```
+
+`up.sh` writes `zookeeper3/dev/state/` (gitignored): a local CA, PKCS#8 `quorum.pem`, and data dirs. Image `ghcr.io/kive-sh/zookeeper:3.9.5-golden2`. Client TLS **2181**, metrics **7070**. `standaloneEnabled=true`. CN is `zookeeper3`. SANs are `localhost` and `127.0.0.1`.
+
+```bash
+openssl s_client -connect 127.0.0.1:2181 \
+  -CAfile zookeeper3/dev/state/certs/ca-trust.crt \
+  -cert zookeeper3/dev/state/certs/quorum.crt \
+  -key zookeeper3/dev/state/certs/quorum.key
+```
+
+Type `srvr`. The client port requires that certificate. Delete `dev/state` to start over.
+
 ## Deploy
 
 ```bash

@@ -29,6 +29,7 @@ for job_path in "$root"/*/; do
 		--exclude 'kit.test.conf' \
 		--exclude '*_test.go' \
 		--exclude 'hook_test_*' \
+		--exclude 'dev/state/' \
 		"$job_path" "$stage/$job/"
 	found=$((found + 1))
 done
