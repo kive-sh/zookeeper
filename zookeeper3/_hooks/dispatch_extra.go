@@ -10,5 +10,8 @@ func dispatchExtra(name string) (int, bool) {
 	if name == "hook_test_replicate_check" {
 		return runReplicateCheck(), true
 	}
+	if name == "hook_test_metrics_check" {
+		return runMetricsCheck(), true
+	}
 	return 0, false
 }

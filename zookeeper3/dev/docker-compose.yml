@@ -27,7 +27,8 @@ services:
       ZOO_DATA_DIR: /data/data
       ZOO_DATA_LOG_DIR: /data/logs
       ZOO_LOG_DIR: /logs
-      JVMFLAGS: "-Xms512m -Xmx512m"
+      ZK_SERVER_HEAP: "512"
+      SERVER_JVMFLAGS: "-Xms512m -Xmx512m -XX:+ExitOnOutOfMemoryError"
       ZOO_METRICS_PROVIDER_CLASS_NAME: org.apache.zookeeper.metrics.prometheus.PrometheusMetricsProvider
       ZOO_4LW_COMMANDS_WHITELIST: "srvr,stat,mntr,conf,ruok"
     ports:

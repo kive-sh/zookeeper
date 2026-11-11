@@ -532,6 +532,16 @@ func seedSpareIdentity(host, spec string) error {
 	return nil
 }
 
+func quadletCtl(verb, quotedUnit string) string {
+	// Root owns the system unit. Rootless Podman owns the user unit, and a
+	// systemctl restart without --user is denied by polkit. The hook SSH
+	// path prefixes the command with timeout, which needs an executable, so
+	// the branch runs under bash -c.
+	script := `if [ "$(id -u)" -eq 0 ]; then systemctl ` + verb + ` ` + quotedUnit +
+		`; else export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; systemctl --user ` + verb + ` ` + quotedUnit + `; fi`
+	return "bash -c " + shQuote(script)
+}
+
 func serverID(spec, host string) (int, error) {
 	for _, server := range parseServers(strings.ReplaceAll(spec, ",", "\n")) {
 		if server.Host == host {
@@ -560,7 +570,7 @@ func ensureFollower(removed string, configured []zkServer, port int) error {
 		return err
 	}
 	unit := strings.TrimSpace(bucketID) + "-" + job() + ".service"
-	result, err := kivewasm.NewClient().RunSSH(removed, "systemctl restart "+shQuote(unit), "", 180)
+	result, err := kivewasm.NewClient().RunSSH(removed, quadletCtl("restart", shQuote(unit)), "", 180)
 	if err != nil {
 		return err
 	}

@@ -2,7 +2,7 @@
 
 Apache ZooKeeper 3.9 ensemble with TLS-only client and quorum ports. Suitable as Patroni's DCS.
 
-**Version:** 1.2.3
+**Version:** 1.3.0
 
 Image: `<image_registry>/zookeeper:3.9.5-golden2` (runs as uid/gid 1000).
 `latest` is published as a convenience alias but is not used for deployment.
@@ -96,6 +96,8 @@ job zookeeper {
 heap 512 MB, 512 MB left for Netty/direct/native inside the memory limit. At `$M=8192`
 heap caps at 4 GB. Raising either value requires `kive build && kive deploy --jobs zookeeper` so templates re-render.
 
+The heap is `SERVER_JVMFLAGS`, not `JVMFLAGS`, so `zkCli.sh` (used by `hook_replace_node`) does not reserve the server heap. `-XX:+ExitOnOutOfMemoryError` makes an out-of-heap JVM exit; `zkServer.sh` also runs `OnOutOfMemoryError=kill -9`. `server.N` comes from `allocation_index_by_host` (the same stable index as `ZOO_MY_ID`), not from the position in the workers list. A removed member no longer renumbers the survivors' server ids in a freshly rendered `zoo.cfg`. The first boot, before that map exists, still uses the workers list, which matches the indexes assigned on that boot.
+
 ## Resources
 
 | Setting | Value |
@@ -105,7 +107,7 @@ heap caps at 4 GB. Raising either value requires `kive build && kive deploy --jo
 | Image | `<image_registry>/zookeeper:3.9.5-golden2` |
 | `max_concurrent_starts` | **0** (all new nodes at once — required for quorum) |
 | `max_concurrent_restarts` | **1** (rolling; never restart a majority together) |
-| `auto_update` | `true`. Podman auto-update restarts the unit when the pinned image digest changes, still one node at a time. Pin the image and set `auto_update(false)` on a production bucket that must not restart on a registry push. |
+| `auto_update` | `false`. Podman auto-update restarts each host's unit on its own timer. That is not one node at a time, and restarting a majority at once loses quorum. Set `auto_update(true)` only on a lab bucket. |
 | `min_allocations_count` | `role("leader", [1, 3, 5])` |
 
 ### Container
@@ -122,7 +124,7 @@ installs `/etc/containers/systemd/<bucket_id>-<job>.kube` and restarts
 | memory limit | `$M` |
 | memory request | `min_memory_mb` |
 | CPU request | `clamp(2, 262144, cpu_mhz)` millicores |
-| `JVMFLAGS` `-Xms/-Xmx` | `max(256, min(⌊$M/2⌋, 4096))` |
+| `SERVER_JVMFLAGS` `-Xms/-Xmx` | `max(256, min(⌊$M/2⌋, 4096))`, plus `-XX:+ExitOnOutOfMemoryError`. `zkCli` does not inherit this heap. |
 | `ulimits` | nofile/nproc 65536 |
 | restart | Quadlet `Restart=always` |
 | `init` | `true` |
@@ -211,6 +213,7 @@ Hostname verification is off (CN-only certs); leave as follow-up if SANs are add
 | `hook_cluster_status` | CLI | Leader/followers via 4lw `srvr` |
 | `hook_replace_node` | cli, pre_deploy, post_deploy | CLI sets `replace_node=requested`. The next deploy reconfigures one follower |
 | `hook_test_replicate_check` | cli | Create one znode on the leader and `get` it from each follower |
+| `hook_test_metrics_check` | cli | GET `/metrics` on every worker. The page must include `avg_latency`. The log line is `metrics ok` |
 
 ```bash
 kive hooks hook_cluster_status zookeeper

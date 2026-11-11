@@ -29,7 +29,7 @@ metadata:
     kive.allocation: "{{ .AllocationID }}"
   annotations:
     io.podman.annotations.init/[[bucket_id]]-[[job_name]]: "true"
-    io.podman.annotations.ulimit: "nofile=65536:65536,nproc=65536:65536"
+    io.podman.annotations.ulimit: "{{ if .Rootless }}nofile=65536:65536{{ else }}nofile=65536:65536,nproc=65536:65536{{ end }}"
     io.podman.annotations.pids-limit/[[bucket_id]]-[[job_name]]: "4096"
 spec:
   # Bind on the host. hostPort+CNI is DNAT'd onto podman1, then dropped by
@@ -54,8 +54,14 @@ spec:
           value: /data/logs
         - name: ZOO_LOG_DIR
           value: /logs
-        - name: JVMFLAGS
-          value: "-Xms{{ $heap }} -Xmx{{ $heap }}"
+        - name: ZK_SERVER_HEAP
+          value: "{{ $heapMB }}"
+        # SERVER_JVMFLAGS applies to zkServer only. zkCli keeps CLIENT_JVMFLAGS,
+        # so a hook does not reserve the server heap. ExitOnOutOfMemoryError
+        # restarts a node that is out of heap instead of leaving it in the ensemble.
+        # zkEnv also prepends -Xmx${ZK_SERVER_HEAP}m; the later -Xmx wins.
+        - name: SERVER_JVMFLAGS
+          value: "-Xms{{ $heap }} -Xmx{{ $heap }} -XX:+ExitOnOutOfMemoryError"
         - name: ZOO_METRICS_PROVIDER_CLASS_NAME
           value: org.apache.zookeeper.metrics.prometheus.PrometheusMetricsProvider
         - name: ZOO_4LW_COMMANDS_WHITELIST

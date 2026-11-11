@@ -5,7 +5,7 @@
   per-request Jetty/Netty DEBUG on every Prometheus metrics scrape.
 
   Root level is INFO; override at deploy via the zookeeper.root.logger /
-  zookeeper.console.threshold system properties (see JVMFLAGS in the compose).
+  zookeeper.console.threshold system properties (see SERVER_JVMFLAGS in kube.yml).
 -->
 <configuration>
   <property name="zookeeper.console.threshold" value="${zookeeper.console.threshold:-INFO}" />

@@ -14,7 +14,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ENV_FILE="${SCRIPT_DIR}/tune-host.env"
 
 if [ "$(id -u)" -ne 0 ]; then
-  echo "tune-host.sh: host sysctl and limits skipped (rootless Podman); apply them on the host before start" >&2
+  echo "tune-host.sh: host sysctl and limits skipped (rootless Podman, no passwordless sudo); apply them on the host before start" >&2
   exit 0
 fi
 

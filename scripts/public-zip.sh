@@ -131,6 +131,13 @@ for hooks in "$stage"/*/_hooks; do
 		echo "public-zip: public wasm still contains hook_test_replicate_check" >&2
 		exit 1
 	fi
+	for wasm in "$hooks"/*/hook.wasm; do
+		[ -f "$wasm" ] || continue
+		if grep -a -F -q 'hook_test_metrics_check' "$wasm"; then
+			echo "public-zip: public wasm still contains hook_test_metrics_check" >&2
+			exit 1
+		fi
+	done
 done
 
 if find "$stage" -type d -name 'hook_test_*' | grep -q .; then

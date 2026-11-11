@@ -68,6 +68,21 @@ ssl.quorum.enabledProtocols=TLSv1.2,TLSv1.3
 quorumListenOnAllIPs=true
 metricsProvider.className=org.apache.zookeeper.metrics.prometheus.PrometheusMetricsProvider
 metricsProvider.httpPort={{ get "kive/bucket" "[[job_name]]_port_metrics" 0 }}
+{{- /* server.N must match ZOO_MY_ID, which is the stable allocation index
+      plus one. The workers list is ordered by worker position, so a removed
+      member would renumber server.N while myid stayed put. */ -}}
+{{- $follower := get "kive/bucket" "[[job_name]]_port_follower" 0 -}}
+{{- $election := get "kive/bucket" "[[job_name]]_port_election" 0 -}}
+{{- $idMap := trim (getOptional "kive/job/[[job_name]]" "allocation_index_by_host" 0) -}}
+{{- if $idMap }}
+{{- range $pair := split $idMap "," }}
+{{- $bits := split $pair "=" }}
+{{- if ge (len $bits) 2 }}
+server.{{ add (int (trim (index $bits 1))) 1 }}={{ trim (index $bits 0) }}:{{ $follower }}:{{ $election }}
+{{- end }}
+{{- end }}
+{{- else }}
 {{- range $index, $ip := split (get "kive/job/[[job_name]]" "workers" 0) "," }}
-server.{{ add $index 1 }}={{ $ip }}:{{ get "kive/bucket" "[[job_name]]_port_follower" 0 }}:{{ get "kive/bucket" "[[job_name]]_port_election" 0 }}
+server.{{ add $index 1 }}={{ $ip }}:{{ $follower }}:{{ $election }}
+{{- end }}
 {{- end }}

@@ -19,4 +19,4 @@ df -h
 
 1. Check disk latency and free space on `./data`
 2. Reduce client load or batch writes to ZK
-3. Tune `tickTime`, `syncLimit`, and JVM heap (`JVMFLAGS` in kube.yml) if sustained under load
+3. Tune `tickTime`, `syncLimit`, and JVM heap (`SERVER_JVMFLAGS` in kube.yml) if sustained under load
