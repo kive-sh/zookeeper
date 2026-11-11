@@ -14,8 +14,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ENV_FILE="${SCRIPT_DIR}/tune-host.env"
 
 if [ "$(id -u)" -ne 0 ]; then
-  echo "tune-host.sh: must run as root (make start uses sudo on kive workers)" >&2
-  exit 1
+  echo "tune-host.sh: host sysctl and limits skipped (rootless Podman); apply them on the host before start" >&2
+  exit 0
 fi
 
 if [ -f "${ENV_FILE}" ]; then
