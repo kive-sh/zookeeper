@@ -499,9 +499,10 @@ func spareDataEmpty(host string) error {
 // spareEmptyCommand is one argv for `timeout`. The runtime prefixes
 // `sudo -E timeout N`, so a bare `if` is a syntax error (`then` is unexpected).
 func spareEmptyCommand(dir string) string {
-	// myid and zoo.cfg.dynamic are the identity written before start. Ensemble
-	// state (version-2, snapshots) still makes the directory not empty.
-	script := fmt.Sprintf("if [ ! -d %s ]; then exit 0; fi; leftover=$(find %s -mindepth 1 -maxdepth 1 ! -name myid ! -name zoo.cfg ! -name zoo.cfg.dynamic -print -quit); if [ -n \"$leftover\" ]; then echo not-empty; exit 1; fi; exit 0", shQuote(dir), shQuote(dir))
+	// myid and zoo.cfg.dynamic are the identity written before start. Empty
+	// directories do not count. Ensemble state (snapshots, txn logs) does.
+	script := fmt.Sprintf("if [ ! -d %s ]; then exit 0; fi; leftover=$(find %s -mindepth 1 ! -type d ! -path %s ! -path %s ! -path %s ! -path %s -print -quit); if [ -n \"$leftover\" ]; then echo not-empty; exit 1; fi; exit 0",
+		shQuote(dir), shQuote(dir), shQuote(dir+"/myid"), shQuote(dir+"/zoo.cfg"), shQuote(dir+"/zoo.cfg.dynamic"), shQuote(dir+"/data/myid"))
 	return "bash -c " + shQuote(script)
 }
 
@@ -551,9 +552,14 @@ func serverID(spec, host string) (int, error) {
 	return 0, fmt.Errorf("membership has no server id for %s", host)
 }
 
+// The entrypoint reads zoo.cfg.dynamic from ./data. ZooKeeper reads myid from
+// dataDir, which is ./data/data (ZOO_DATA_DIR).
 func seedIdentityCommand(dir string, id int, body string) string {
-	script := fmt.Sprintf("mkdir -p %s && chown 1000:1000 %s && printf %%s %s > %s/zoo.cfg.dynamic && printf %%s %s > %s/myid && chown 1000:1000 %s/zoo.cfg.dynamic %s/myid && chmod 644 %s/zoo.cfg.dynamic %s/myid",
-		shQuote(dir), shQuote(dir), shQuote(body), shQuote(dir), shQuote(strconv.Itoa(id)+"\n"), shQuote(dir), shQuote(dir), shQuote(dir), shQuote(dir), shQuote(dir))
+	dataDir := dir + "/data"
+	dynamic := shQuote(dir + "/zoo.cfg.dynamic")
+	myid := shQuote(dataDir + "/myid")
+	script := fmt.Sprintf("mkdir -p %s && chown 1000:1000 %s %s && printf %%s %s > %s && printf %%s %s > %s && chown 1000:1000 %s %s && chmod 644 %s %s",
+		shQuote(dataDir), shQuote(dir), shQuote(dataDir), shQuote(body), dynamic, shQuote(strconv.Itoa(id)+"\n"), myid, dynamic, myid, dynamic, myid)
 	return "bash -c " + shQuote(script)
 }
 

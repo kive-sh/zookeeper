@@ -1,7 +1,9 @@
 package main
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -124,5 +126,38 @@ func TestSpareEmptyCommandParsesUnderTimeout(t *testing.T) {
 	out, err = exec.Command("bash", "-n", "-c", wrapped).CombinedOutput()
 	if err != nil {
 		t.Fatalf("seed bash -n: %v\n%s\n%s", err, out, wrapped)
+	}
+	if !strings.Contains(seed, "/data/data/myid") {
+		t.Fatalf("seed must write myid under dataDir ./data/data: %s", seed)
+	}
+}
+
+func TestSpareEmptyCommandAllowsSeededIdentity(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+	run := func() string {
+		out, _ := exec.Command("bash", "-c", spareEmptyCommand(dir)).CombinedOutput()
+		return string(out)
+	}
+	if got := run(); strings.Contains(got, "not-empty") {
+		t.Fatalf("missing dir reported %q", got)
+	}
+	for _, d := range []string{"data/version-2", "logs/version-2"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{"zoo.cfg.dynamic", "myid", "data/myid"} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte("3\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := run(); strings.Contains(got, "not-empty") {
+		t.Fatalf("seeded identity reported %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "data/version-2/snapshot.1"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(); !strings.Contains(got, "not-empty") {
+		t.Fatalf("snapshot not detected, got %q", got)
 	}
 }
