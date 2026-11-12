@@ -331,7 +331,7 @@ Never restart a majority of nodes at once.
 |---------|-------|
 | No quorum / no leader | `hook_cluster_status`; metrics `up`; runbook `zookeeper_quorum_at_risk` |
 | `Mode=looking` forever / health stuck on first node | Ensure `max_concurrent_starts: 0`; start all members before expecting quorum |
-| `Snapshot directory has log files` / `Cannot write to data directory` | Snapshots belong in `./data/data/version-2` and transaction logs in `./data/logs/version-2`. `make start` creates both as uid 1000. It and the container entrypoint move leftover `log.*` from `./logs/version-2`, `./datalog`, or `./data/version-2` into `./data/logs/version-2`, and leftover `snapshot.*` into `./data/data/version-2`. `./logs` is only the operational log |
+| `Snapshot directory has log files` / `Cannot write to data directory` | Snapshots belong in `./data/data/version-2` and transaction logs in `./data/logs/version-2`. `make start` creates both as uid 1000. `./logs` is only the operational log |
 | HTTP readiness timeout after metrics-acl | kive probes `/metrics` from the CLI host. Add that IP in `workspace/bucket.conf`: `metrics_acl_extra_ips("…")` |
 | Heap pressure | Raise `memory` reservation; heap is `Xms=Xmx`, 50% of `$M`, cap 4 GB. Past 4 GB the heap does not grow, so GC pauses stay bounded and extra RAM is for native/Netty. Runbook `zookeeper_jvm_memory_high` |
 | Start refused: `dynamicConfigFile=... is missing or empty` | Do not delete the versioned `zoo.cfg.dynamic.*` the data-dir `zoo.cfg` points at. Restoring that file keeps post-bootstrap members. Rewriting it from the rendered `zoo.cfg` drops them |

@@ -26,30 +26,6 @@ include quadlet.mk
 # This target runs as root, so chown the directories it creates.
 fix-certs-perms: require-files
 	@mkdir -p ./data/data/version-2 ./data/logs/version-2
-	@if [ -d ./logs/version-2 ] && ls ./logs/version-2/log.* >/dev/null 2>&1; then \
-		echo "migrating ZooKeeper txnlogs ./logs/version-2 -> ./data/logs/version-2"; \
-		mv ./logs/version-2/log.* ./data/logs/version-2/; \
-	fi
-	@if [ -d ./datalog/version-2 ] && ls ./datalog/version-2/log.* >/dev/null 2>&1; then \
-		echo "migrating leftover ./datalog txnlogs -> ./data/logs/version-2"; \
-		mv ./datalog/version-2/log.* ./data/logs/version-2/; \
-	fi
-	@if [ -d ./data/version-2 ] && ls ./data/version-2/log.* >/dev/null 2>&1; then \
-		echo "migrating leftover ./data txnlogs -> ./data/logs/version-2"; \
-		mv ./data/version-2/log.* ./data/logs/version-2/; \
-	fi
-	@if [ -d ./data/datalog/version-2 ] && ls ./data/datalog/version-2/log.* >/dev/null 2>&1; then \
-		echo "migrating leftover ./data/datalog txnlogs -> ./data/logs/version-2"; \
-		mv ./data/datalog/version-2/log.* ./data/logs/version-2/; \
-	fi
-	@if [ -d ./data/version-2 ] && ls ./data/version-2/snapshot.* >/dev/null 2>&1; then \
-		echo "migrating ZooKeeper snapshots ./data/version-2 -> ./data/data/version-2"; \
-		mv ./data/version-2/snapshot.* ./data/data/version-2/; \
-	fi
-	@if [ -f ./data/myid ] && [ ! -e ./data/data/myid ]; then \
-		echo "migrating ./data/myid -> ./data/data/myid"; \
-		mv ./data/myid ./data/data/myid; \
-	fi
 	@chown -R $(ZOOKEEPER_UID):$(ZOOKEEPER_UID) ./data/data ./data/logs
 	@if [ -d /sys/fs/selinux ] && command -v chcon >/dev/null; then \
 		chcon -R -t container_file_t -l s0 ./data/data ./data/logs || true; \
