@@ -72,6 +72,18 @@ scrape {
 constraints {
   workers { count(1, 3, 5); };
 };
+connect {
+  ensemble {
+    title("ZooKeeper ensemble");
+    role("backing");
+    port("[[job_name]]_port_client");
+    endpoint("join");
+    tls("verify-full");
+    client_cert(true);
+    reachable("any");
+    snippets("_connect/client.md");
+  };
+};
 kube {
   description("ZooKeeper");
   start_sec(180);
