@@ -94,6 +94,9 @@ spec:
         - name: logback
           mountPath: /conf/logback.xml
           readOnly: true
+        - name: aliases
+          mountPath: /conf/aliases.sh
+          readOnly: true
         - name: certs
           mountPath: /conf/certs
           readOnly: true
@@ -117,6 +120,10 @@ spec:
     - name: logback
       hostPath:
         path: {{ .JobPath }}/logback.xml
+        type: File
+    - name: aliases
+      hostPath:
+        path: {{ .JobPath }}/aliases.sh
         type: File
     - name: certs
       hostPath:

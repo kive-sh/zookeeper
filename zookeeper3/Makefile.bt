@@ -13,7 +13,7 @@ START_STAMP_SKIP_MSG := zoo.cfg membership-only
 ZOOKEEPER_UID := 1000
 REQUIRE_FILES := \
 	certs/quorum.crt certs/quorum.key certs/quorum.pem certs/ca-trust.crt \
-	entrypoint.sh zoo.cfg
+	entrypoint.sh zoo.cfg aliases.sh
 include quadlet.mk
 
 # quorum.pem is the cert and key in one file, staged with the other certs.
