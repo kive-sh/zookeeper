@@ -144,6 +144,10 @@ if find "$stage" -type d -name 'hook_test_*' | grep -q .; then
 	echo "public-zip: staged tree still has hook_test_* directories" >&2
 	exit 1
 fi
+if find "$stage" -type d -path '*/dev/state' | grep -q .; then
+	echo "public-zip: staged tree still has dev/state" >&2
+	exit 1
+fi
 if grep -R -n --include='job.conf*' 'hook hook_test_' "$stage"; then
 	echo "public-zip: staged manifests still declare hook_test_*" >&2
 	exit 1
