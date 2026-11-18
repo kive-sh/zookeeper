@@ -76,7 +76,7 @@ the same change.
 | **Health** | Readiness: metrics HTTP + TLS `srvr` Mode (`tcp` probe). 3 or 5: majority + one leader in `hook_health_check`. One worker: Mode via `tcp` probe only | `health_check` + `hook_health_check` |
 | **Quorum alert** | Works for 3+ odd sizes | `count(up==1) < floor(count(up)/2)+1` |
 | **Image** | Golden registry image | `<image_registry>/zookeeper:3.9.5-golden2` |
-| **Host OS** | Dedicated-worker sysctl / limits / THP | `tune-host.sh` on `make start`/`restart`; shared TCP baseline |
+| **Host OS** | Dedicated-worker sysctl / THP | `tune-host.sh` on `make start`/`restart`; shared TCP baseline |
 
 **Recommended reservation** — `job zookeeper { memory(...) }` is the RAM **available to ZooKeeper**, not whole VM RAM (OS/coroot are already excluded). Both **memory** and **cpu** come from kive (`bucket.jobs.conf` → build → `kive/job/zookeeper/{memory,cpu}`). `cpu` is placement plus a CPU request in millicores; it is **not** a Podman CFS quota. Podman kube play does not apply `cpu-shares` from that request. Do not hardcode limits in kube.yml outside those KV values. This job does **not** subtract a host slice from `$M`.
 
@@ -173,7 +173,7 @@ vm_overcommit_memory("0");
 | `net.ipv4.tcp_tw_reuse` | 1 | Reuse `TIME_WAIT` sockets for new outbound connections |
 | `tcp_keepalive_time` / `intvl` / `probes` | 60 / 10 / 6 | Host default for sockets that set `SO_KEEPALIVE` |
 | Transparent Huge Pages | `never` | Avoid latency spikes; Quadlet `ExecStartPre` (runs on boot too) |
-| `/etc/security/limits.d/99-kive-zookeeper.conf` | nofile/nproc 65536 | Host login/process ceilings |
+| `/etc/systemd/system/user@.service.d/99-kive-limits.conf` | nofile/nproc (worker prep) | User manager caps for the rootless unit |
 
 **Not applied:** static hugepage reservation (JVM heap comes from kive `$M`).
 

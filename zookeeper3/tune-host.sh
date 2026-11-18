@@ -14,8 +14,11 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ENV_FILE="${SCRIPT_DIR}/tune-host.env"
 
 if [ "$(id -u)" -ne 0 ]; then
-  echo "tune-host.sh: host sysctl and limits skipped (rootless Podman, no passwordless sudo); apply them on the host before start" >&2
-  exit 0
+  if ! sudo -n true >/dev/null 2>&1; then
+    echo "tune-host.sh: passwordless sudo is required" >&2
+    exit 1
+  fi
+  exec sudo -n -- "$0" "$@"
 fi
 
 if [ -f "${ENV_FILE}" ]; then
@@ -85,13 +88,8 @@ else
   echo "tune-host: warning: wrote ${SYSCTL_DROPIN} but could not reload sysctl" >&2
 fi
 
-cat > "${LIMITS_DROPIN}" <<'EOF'
-# kive zookeeper — raise process FD/nproc ceilings (maxClientCnxns + quorum)
-* soft nofile 65536
-* hard nofile 65536
-* soft nproc 65536
-* hard nproc 65536
-EOF
-echo "tune-host: wrote ${LIMITS_DROPIN}"
+# Rootless pods take their limits from the user@.service drop-in on the worker.
+# An older per-kit limits.d file overrode other kits on a shared host.
+rm -f "${LIMITS_DROPIN}"
 
 echo "tune-host: done (swappiness=$(sysctl -n vm.swappiness 2>/dev/null || echo '?') overcommit=$(sysctl -n vm.overcommit_memory 2>/dev/null || echo '?') configured=${OVERCOMMIT_MEMORY}/${OVERCOMMIT_RATIO})"
