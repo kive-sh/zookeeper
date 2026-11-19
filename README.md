@@ -2,7 +2,7 @@
 
 Apache ZooKeeper 3.9 ensemble with TLS-only client and quorum ports. Suitable as Patroni's DCS.
 
-**Version:** 1.3.2
+**Version:** 1.3.3
 
 Image: `<image_registry>/zookeeper:3.9.5-golden2` (runs as uid/gid 1000).
 `latest` is published as a convenience alias but is not used for deployment.
@@ -76,7 +76,7 @@ the same change.
 | **Health** | Readiness: metrics HTTP + TLS `srvr` Mode (`tcp` probe). 3 or 5: majority + one leader in `hook_health_check`. One worker: Mode via `tcp` probe only | `health_check` + `hook_health_check` |
 | **Quorum alert** | Works for 3+ odd sizes | `count(up==1) < floor(count(up)/2)+1` |
 | **Image** | Golden registry image | `<image_registry>/zookeeper:3.9.5-golden2` |
-| **Host OS** | Dedicated-worker sysctl / THP | `tune-host.sh` on `make start`/`restart`; shared TCP baseline |
+| **Host requirements** | kive host profile v1 | **`kive worker setup`**; deploy checks `profile(1)`, `vm.swappiness` ≤ 1, overcommit **2** preferred |
 
 **Recommended reservation** — `job zookeeper { memory(...) }` is the RAM **available to ZooKeeper**, not whole VM RAM (OS/coroot are already excluded). Both **memory** and **cpu** come from kive (`bucket.jobs.conf` → build → `kive/job/zookeeper/{memory,cpu}`). `cpu` is placement plus a CPU request in millicores; it is **not** a Podman CFS quota. Podman kube play does not apply `cpu-shares` from that request. Do not hardcode limits in kube.yml outside those KV values. This job does **not** subtract a host slice from `$M`.
 
@@ -142,13 +142,12 @@ installs `/etc/containers/systemd/<bucket_id>-<job>.kube` and restarts
 | 4lw whitelist | `srvr,stat,mntr,ruok,conf` |
 | Autopurge | retain 10 / every 1h |
 
-## Host OS tuning
+## Host requirements
 
-`make start` / `make restart` run `tune-host.sh` as root before the Quadlet unit starts.
+Run **`kive worker setup`** on workers after bucket init. Deploy checks the `host {}` block; `make start` does not tune the host.
 `vm.overcommit_memory` is **host-wide** (affects every process on the VM).
 
-Configure it in `workspace/bucket.conf` → `vars/bucket` (both ZooKeeper and
-Postgres read the same keys via rendered `tune-host.env`):
+Configure it in `workspace/bucket.conf` → `vars/bucket` (ZooKeeper and Postgres share the same keys):
 
 ```text
 # Dedicated ensemble hosts (default if unset)
@@ -172,8 +171,8 @@ vm_overcommit_memory("0");
 | `net.ipv4.tcp_retries2` | 5 | Drop a dead quorum peer in tens of seconds instead of the Linux default (~15 min). Host-wide. A slow but live connection can be reset under loss or high latency. Intentional. |
 | `net.ipv4.tcp_tw_reuse` | 1 | Reuse `TIME_WAIT` sockets for new outbound connections |
 | `tcp_keepalive_time` / `intvl` / `probes` | 60 / 10 / 6 | Host default for sockets that set `SO_KEEPALIVE` |
-| Transparent Huge Pages | `never` | Avoid latency spikes; Quadlet `ExecStartPre` (runs on boot too) |
-| `/etc/systemd/system/user@.service.d/99-kive-limits.conf` | nofile/nproc (worker prep) | User manager caps for the rootless unit |
+| Transparent Huge Pages | `never` | `kive-thp.service` from worker setup |
+| `/etc/systemd/system/user@.service.d/99-kive-limits.conf` | nofile/nproc | Applied by **`kive worker setup`** |
 
 **Not applied:** static hugepage reservation (JVM heap comes from kive `$M`).
 

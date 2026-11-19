@@ -1,4 +1,4 @@
-version("1.3.2")
+version("1.3.3")
 description("Apache ZooKeeper ensemble (TLS client + quorum) for Patroni DCS")
 reload_globs("certs/**")
 selectors("[[job_name]]")
@@ -60,7 +60,6 @@ files {
   logs { uid(1000); gid(1000); recurse(true); selinux("container_file_t"); };
   kube { path("kube.yml"); selinux("container_file_t"); };
   metrics { path("metrics-acl.sh"); mode("0755"); };
-  tune { path("tune-host.sh"); mode("0755"); };
 };
 scrape {
   metrics {
@@ -83,6 +82,11 @@ connect {
     reachable("any");
     snippets("_connect/client.md");
   };
+};
+host {
+  profile(1);
+  sysctl("vm.swappiness", "<=", 1);
+  prefer_sysctl("vm.overcommit_memory", "=", 2);
 };
 kube {
   description("ZooKeeper");

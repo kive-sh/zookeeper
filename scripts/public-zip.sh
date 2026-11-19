@@ -114,31 +114,28 @@ PY
 for hooks in "$stage"/*/_hooks; do
 	[ -d "$hooks" ] || continue
 	[ -f "$hooks/.rebuild-public-wasm" ] || continue
-	tmp=$(mktemp)
 	(
 		cd "$hooks"
-		GOOS=wasip1 GOARCH=wasm go build -tags public -o "$tmp" .
+		GOOS=wasip1 GOARCH=wasm go build -tags public -o hook.wasm .
 	)
-	built=0
 	for hook in "$hooks"/hook_*; do
+		case "$(basename "$hook")" in hook_test_*) continue;; esac
 		[ -d "$hook" ] || continue
-		cp "$tmp" "$hook/hook.wasm"
-		built=1
+		rm -rf "$hook"
 	done
-	rm -f "$tmp" "$hooks/.rebuild-public-wasm"
-	[ "$built" = 1 ]
-	if [ -f "$hooks/hook_health_check/hook.wasm" ] && grep -a -F -q 'hook_test_replicate_check' "$hooks/hook_health_check/hook.wasm"; then
-		echo "public-zip: public wasm still contains hook_test_replicate_check" >&2
-		exit 1
-	fi
-	for wasm in "$hooks"/*/hook.wasm; do
-		[ -f "$wasm" ] || continue
-		if grep -a -F -q 'hook_test_metrics_check' "$wasm"; then
-			echo "public-zip: public wasm still contains hook_test_metrics_check" >&2
+	rm -f "$hooks/.rebuild-public-wasm"
+	for name in hook_test_replicate_check hook_test_metrics_check; do
+		if grep -a -F -q "$name" "$hooks/hook.wasm"; then
+			echo "public-zip: public wasm still contains $name" >&2
 			exit 1
 		fi
 	done
 done
+
+if find "$stage" -path '*/_hooks/hook_*/hook.wasm' | grep -q .; then
+	echo "public-zip: staged tree has per-hook hook.wasm copies; run make build in _hooks" >&2
+	exit 1
+fi
 
 if find "$stage" -type d -name 'hook_test_*' | grep -q .; then
 	echo "public-zip: staged tree still has hook_test_* directories" >&2
