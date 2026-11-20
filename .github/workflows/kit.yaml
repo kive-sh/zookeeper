@@ -37,43 +37,5 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import hashlib, json, pathlib
-          dist = pathlib.Path("dist")
-          index = json.loads((dist / "index.json").read_text())
-          jobs = index.get("jobs")
-          if not isinstance(jobs, list) or not jobs:
-              raise SystemExit("kit: dist/index.json has no jobs")
-          lines = []
-          for job in jobs:
-              name = job["job"]
-              version = job["version"]
-              zip_name = job["zip"]
-              zip_path = dist / zip_name
-              if not zip_path.is_file():
-                  raise SystemExit(f"kit: missing {zip_path}")
-              digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
-              if digest != job["sha256"]:
-                  raise SystemExit(f"kit: sha256 mismatch for {zip_name}")
-              sha_path = dist / f"{zip_name}.sha256"
-              sha_path.write_text(f"{digest}  {zip_name}\n")
-              lines.append(f"{name}\t{version}\t{zip_name}")
-          (dist / "release.list").write_text("\n".join(lines) + "\n")
-          PY
-          while IFS=$'\t' read -r job version zip_name; do
-            tag="${job}-${version}"
-            zip_path="dist/${zip_name}"
-            sha_path="dist/${zip_name}.sha256"
-            if gh release view "$tag" >/dev/null 2>&1; then
-              echo "kit: ${tag} already published"
-              continue
-            fi
-            gh release create "$tag" \
-              "$zip_path" \
-              "$sha_path" \
-              --title "${job} ${version}" \
-              --notes "$(printf '%s\n' "Public job archive for ${job} ${version}." "" "SHA-256" "$(cat "$sha_path")")"
-            echo "kit: release ${tag}"
-          done < dist/release.list
+          RELEASE_ALLOW_DIRTY: "1"
+        run: sh scripts/release.sh
