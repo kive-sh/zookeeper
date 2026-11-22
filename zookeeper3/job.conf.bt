@@ -83,8 +83,7 @@ connect {
     snippets("_connect/client.md");
   };
 };
-host {
-  profile(1);
+host_profile {
   sysctl("vm.swappiness", "<=", 1);
   prefer_sysctl("vm.overcommit_memory", "=", 2);
 };
