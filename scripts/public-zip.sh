@@ -156,6 +156,7 @@ import hashlib, json, os, pathlib, re, sys, zipfile
 stage = pathlib.Path(sys.argv[1])
 out = pathlib.Path(sys.argv[2])
 version_re = re.compile(r'^version\("([^"]+)"\)', re.M)
+min_kive_re = re.compile(r'^min_kive_version\("([^"]*)"\)', re.M)
 
 def manifest_of(job_dir: pathlib.Path) -> pathlib.Path:
     manifest = job_dir / "job.conf.bt"
@@ -172,6 +173,13 @@ def read_version(job_dir: pathlib.Path) -> str:
     if not match:
         raise SystemExit(f"public-zip: no version() in {manifest}")
     return match.group(1)
+
+def read_min_kive_version(text: str):
+    match = min_kive_re.search(text)
+    if not match:
+        return None
+    value = match.group(1).strip()
+    return value or None
 
 def add_tree(archive: zipfile.ZipFile, job_dir: pathlib.Path, root_name: str) -> None:
     for dirpath, dirnames, filenames in os.walk(job_dir, followlinks=False):
@@ -203,13 +211,17 @@ for job_dir in jobs:
     zip_path = out / zip_name
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         add_tree(archive, job_dir, job)
-    entries.append({
+    entry = {
         "job": job,
         "version": version,
         "zip": zip_name,
         "bytes": zip_path.stat().st_size,
         "sha256": hashlib.sha256(zip_path.read_bytes()).hexdigest(),
-    })
+    }
+    min_kive = read_min_kive_version(manifest_of(job_dir).read_text())
+    if min_kive:
+        entry["min_kive_version"] = min_kive
+    entries.append(entry)
 
 (out / "index.json").write_text(json.dumps({"jobs": entries}, indent=2) + "\n")
 print(f"public-zip: {len(entries)} jobs in {out}")

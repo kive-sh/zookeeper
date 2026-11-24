@@ -1,4 +1,5 @@
 version("1.3.3")
+min_kive_version("0.12.1")
 description("Apache ZooKeeper ensemble (TLS client + quorum) for Patroni DCS")
 reload_globs("certs/**")
 selectors("[[job_name]]")
