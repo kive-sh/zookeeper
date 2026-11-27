@@ -38,6 +38,8 @@ services:
       - ../entrypoint.sh:/conf/entrypoint.sh:ro
       - ./conf/zoo.cfg:/conf/zoo.cfg:ro
       - ../logback.xml:/conf/logback.xml:ro
+      - ../aliases.sh:/conf/aliases.sh:ro
+      - ../connect:/usr/local/bin/connect:ro
       - ./state/certs:/conf/certs:ro
       - ./state/data:/data
       - ./state/logs:/logs

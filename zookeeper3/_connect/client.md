@@ -6,3 +6,9 @@ zkCli.sh -server {{endpoints}} \
   -zk-op-tls.keystore.location={{pem}} \
   -zk-op-tls.truststore.location={{ca}}
 ```
+
+### zkCli (in container)
+
+```bash
+podman exec -it <container> connect
+```

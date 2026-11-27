@@ -97,6 +97,9 @@ spec:
         - name: aliases
           mountPath: /conf/aliases.sh
           readOnly: true
+        - name: connect
+          mountPath: /usr/local/bin/connect
+          readOnly: true
         - name: certs
           mountPath: /conf/certs
           readOnly: true
@@ -124,6 +127,10 @@ spec:
     - name: aliases
       hostPath:
         path: {{ .JobPath }}/aliases.sh
+        type: File
+    - name: connect
+      hostPath:
+        path: {{ .JobPath }}/connect
         type: File
     - name: certs
       hostPath:

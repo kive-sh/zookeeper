@@ -274,10 +274,9 @@ openssl s_client -connect 127.0.0.1:2181 \
 
 Type `srvr`. The client port requires that certificate. Delete `dev/state` to start over.
 
-Inside a running ZooKeeper container on a worker, open TLS zkCli on this node:
+Inside a running ZooKeeper container on a worker, run `connect` for an interactive zkCli session on this node's TLS client port (`quorum.pem` and `ca-trust.crt` from `./certs`). Extra arguments are passed through to `zkCli.sh`.
 
 ```bash
-. /conf/aliases.sh
 connect
 ```
 
