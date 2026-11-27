@@ -15,6 +15,10 @@ to `ghcr.io/kive-sh`.
 podman pull ghcr.io/kive-sh/zookeeper:3.9.5-golden2
 ```
 
+## Documentation
+
+- [zookeeper3/docs/hooks.md](zookeeper3/docs/hooks.md)
+- [zookeeper3/docs/overrides.md](zookeeper3/docs/overrides.md)
 
 ## Use as a template
 
