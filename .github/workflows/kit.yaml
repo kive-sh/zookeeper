@@ -3,18 +3,25 @@ name: Kit
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
+# KIVE_TOKEN is a secret on the release environment. That environment
+# allows main only, so a workflow file on any other branch receives nothing.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'
+    environment: release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Checkout kive
         uses: actions/checkout@v4
@@ -22,6 +29,7 @@ jobs:
           repository: kive-sh/kive
           token: ${{ secrets.KIVE_TOKEN }}
           path: kive
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -34,7 +42,6 @@ jobs:
           KIVE_GO: ${{ github.workspace }}/kive
 
       - name: Publish releases
-        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ALLOW_DIRTY: "1"
