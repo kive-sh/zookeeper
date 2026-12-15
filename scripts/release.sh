@@ -1,8 +1,9 @@
 #!/bin/sh
-# Publish one GitHub release per job in dist/index.json.
+# Publish one GitHub release per job in dist/index.json on kive-sh (public remote or RELEASE_REPO).
 # make release builds the zips first. DRY_RUN=1 lists tags and creates nothing.
 # RELEASE_ALLOW_DIRTY=1 skips the clean-tree and origin/main checks (used by CI).
 # A dry run also skips those checks so the planned tags can be listed before commit.
+# GH_TOKEN must be able to create releases on the target repo (cross-org from staging).
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -23,16 +24,23 @@ if [ "$dry" != "1" ] && [ "$allow" != "1" ]; then
 	fi
 fi
 
-url=$(git remote get-url origin)
-repo=${url%.git}
-repo=${repo##*:}
-case "$repo" in
-*github.com/*) repo=${repo#*github.com/} ;;
-esac
+if [ -n "${RELEASE_REPO:-}" ]; then
+	repo=$RELEASE_REPO
+elif git remote get-url public >/dev/null 2>&1; then
+	url=$(git remote get-url public)
+	repo=${url%.git}
+	repo=${repo##*:}
+	case "$repo" in
+	*github.com/*) repo=${repo#*github.com/} ;;
+	esac
+else
+	echo "release: set RELEASE_REPO or add public remote (kive-sh/<kit>)" >&2
+	exit 1
+fi
 case "$repo" in
 */*) ;;
 *)
-	echo "release: cannot parse owner/name from $url" >&2
+	echo "release: invalid release repo $repo" >&2
 	exit 1
 	;;
 esac

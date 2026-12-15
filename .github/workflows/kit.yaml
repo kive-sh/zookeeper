@@ -11,12 +11,38 @@ permissions:
   contents: read
 
 jobs:
-  release:
-    if: github.ref == 'refs/heads/main'
+  zip:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     environment: release
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Checkout kive
+        uses: actions/checkout@v4
+        with:
+          repository: kive-sh/kive
+          token: ${{ secrets.KIVE_TOKEN }}
+          path: kive
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Build public zips
+        run: make zip
+        env:
+          KIVE_GO: ${{ github.workspace }}/kive
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    environment: release
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -43,6 +69,7 @@ jobs:
 
       - name: Publish releases
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.KIVE_TOKEN }}
           RELEASE_ALLOW_DIRTY: "1"
+          RELEASE_REPO: kive-sh/${{ github.event.repository.name }}
         run: sh scripts/release.sh
