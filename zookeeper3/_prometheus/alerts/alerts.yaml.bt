@@ -1,0 +1,144 @@
+groups:
+  # ── Availability ─────────────────────────────────────────────────────────────
+  - name: [[job_name]]_availability
+    rules:
+      - alert: [[job_name]] metrics down
+        expr: up{kive_job="[[job_name]]"} == 0
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] metrics down on {{ $labels.instance }}"
+          description: "prometheus cannot scrape [[job_name]] /metrics on {{ $labels.instance }} for more than 5 minutes"
+          runbook: zookeeper_metrics_down
+
+      - alert: [[job_name]] quorum at risk
+        expr: count(up{kive_job="[[job_name]]"} == 1) < (floor(count(up{kive_job="[[job_name]]"}) / 2) + 1)
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] quorum at risk"
+          description: "fewer than a majority of [[job_name]] nodes are reachable ({{ $value }} up)"
+          runbook: zookeeper_quorum_at_risk
+
+  # ── Performance ──────────────────────────────────────────────────────────────
+  - name: [[job_name]]_performance
+    rules:
+      - alert: [[job_name]] avg latency high
+        expr: zookeeper_avg_latency > 100
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] avg latency high on {{ $labels.instance }}"
+          description: "average request latency is {{ $value | printf \"%.0f\" }} ms (instance {{ $labels.instance }})"
+          runbook: zookeeper_latency_high
+
+      - alert: [[job_name]] fsync slow
+        expr: rate(zookeeper_fsynctime_sum[1m]) > 100
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] fsync slow on {{ $labels.instance }}"
+          description: "fsync time rate is {{ $value | printf \"%.0f\" }} (instance {{ $labels.instance }})"
+          runbook: zookeeper_latency_high
+
+      - alert: [[job_name]] snapshot slow
+        expr: rate(zookeeper_snapshottime_sum[5m]) > 100
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] snapshot slow on {{ $labels.instance }}"
+          description: "snapshot time rate is {{ $value | printf \"%.0f\" }} (instance {{ $labels.instance }})"
+          runbook: zookeeper_latency_high
+
+  # ── Resources ────────────────────────────────────────────────────────────────
+  - name: [[job_name]]_resources
+    rules:
+      - alert: [[job_name]] connections high
+        expr: zookeeper_num_alive_connections > 200
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] connections high on {{ $labels.instance }}"
+          description: "{{ $value | printf \"%.0f\" }} client connections (maxClientCnxns=256) on {{ $labels.instance }}"
+          runbook: zookeeper_connections_high
+
+      - alert: [[job_name]] open files high
+        expr: zookeeper_open_file_descriptor_count > 300
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] open file descriptors high on {{ $labels.instance }}"
+          description: "{{ $value | printf \"%.0f\" }} open file descriptors on {{ $labels.instance }}"
+          runbook: zookeeper_connections_high
+
+      - alert: [[job_name]] jvm memory high
+        expr: zookeeper_jvm_memory_bytes_used / zookeeper_jvm_memory_bytes_max{area="heap"} > 0.85
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] JVM heap high on {{ $labels.instance }}"
+          description: "JVM heap usage is {{ $value | humanizePercentage }} on {{ $labels.instance }}"
+          runbook: zookeeper_jvm_memory_high
+
+  # ── Data & quorum events ─────────────────────────────────────────────────────
+  - name: [[job_name]]_data
+    rules:
+      - alert: [[job_name]] leader election
+        expr: increase(zookeeper_election_time_count[5m]) > 0
+        for: 0m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] leader election on {{ $labels.instance }}"
+          description: "a leader election occurred on {{ $labels.instance }}"
+          runbook: zookeeper_leader_election
+
+      - alert: [[job_name]] znode count high
+        expr: zookeeper_znode_count > 1000000
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] znode count high on {{ $labels.instance }}"
+          description: "{{ $value | printf \"%.0f\" }} znodes on {{ $labels.instance }}"
+          runbook: zookeeper_data_growth
+
+      - alert: [[job_name]] data size high
+        expr: zookeeper_approximate_data_size / 1024 / 1024 > 1024
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] data size high on {{ $labels.instance }}"
+          description: "approximate data size is {{ $value | printf \"%.0f\" }} MB on {{ $labels.instance }}"
+          runbook: zookeeper_data_growth
+
+      - alert: [[job_name]] watch count high
+        expr: zookeeper_watch_count > 10000
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] watch count high on {{ $labels.instance }}"
+          description: "{{ $value | printf \"%.0f\" }} watches on {{ $labels.instance }}"
+          runbook: zookeeper_data_growth

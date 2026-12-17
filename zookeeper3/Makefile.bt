@@ -1,0 +1,42 @@
+.PHONY: start stop reload fix-certs-perms
+
+PREFIX := [[bucket_id]]
+JOB := [[job_name]]
+# server.N is applied by reconfig. Restarting a survivor for that rewrite
+# drops a two-node ensemble below quorum.
+START_STAMP_FILES := kube.yml entrypoint.sh logback.xml
+START_STAMP_PATH := ./logs/.zoo.cfg.norm
+START_STAMP_FILTER_FILE := zoo.cfg
+START_STAMP_FILTER_EXCLUDE := ^server\.[0-9]+=
+START_STAMP_INODE := 0
+START_STAMP_SKIP_MSG := zoo.cfg membership-only
+ZOOKEEPER_UID := 1000
+REQUIRE_FILES := \
+	certs/quorum.crt certs/quorum.key certs/quorum.pem certs/ca-trust.crt \
+	entrypoint.sh zoo.cfg aliases.sh connect
+include quadlet.mk
+
+# quorum.pem is the cert and key in one file, staged with the other certs.
+# Deploy owns certs, config, data, and logs as uid 1000.
+# Snapshots belong in ./data/data. Txn logs belong in ./data/logs.
+# data_log_dir in the bucket job block mounts another host path at /data/logs
+# and hides this directory. That path is outside the job tree, so this target
+# does not create or label it. The operator must chown it to uid 1000 and
+# chcon -t container_file_t before the first start.
+# This target runs as root, so chown the directories it creates.
+fix-certs-perms: require-files
+	@mkdir -p ./data/data/version-2 ./data/logs/version-2
+	@chown -R $(ZOOKEEPER_UID):$(ZOOKEEPER_UID) ./data/data ./data/logs
+	@if [ -d /sys/fs/selinux ] && command -v chcon >/dev/null; then \
+		chcon -R -t container_file_t -l s0 ./data/data ./data/logs || true; \
+	fi
+
+start: fix-certs-perms
+
+# Cert-only deploy. quorum.pem is staged with the other certs.
+# Fix ownership, then wait until the client port presents the new cert.
+# Do not restart the unit. Naming reload-cert.py stages that probe.
+reload: fix-certs-perms
+	@port=$$(awk -F= '/^secureClientPort=/{print $$2; exit}' zoo.cfg); \
+	[ -n "$$port" ] || { echo "reload: missing secureClientPort in zoo.cfg" >&2; exit 1; }; \
+	$(MAKE) --no-print-directory reload-cert PORT=$$port CERT=certs/quorum.crt KEY=certs/quorum.key LABEL=zookeeper

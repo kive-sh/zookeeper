@@ -1,0 +1,51 @@
+<!--
+  ZooKeeper logging config (mounted at /conf/logback.xml, which is on the
+  classpath). Without this file, logback-classic falls back to its
+  BasicConfigurator default of root=DEBUG to console, which floods stdout with
+  per-request Jetty/Netty DEBUG on every Prometheus metrics scrape.
+
+  Root level is INFO; override at deploy via the zookeeper.root.logger /
+  zookeeper.console.threshold system properties (see SERVER_JVMFLAGS in kube.yml).
+-->
+<configuration>
+  <property name="zookeeper.console.threshold" value="${zookeeper.console.threshold:-INFO}" />
+
+  <property name="zookeeper.log.pattern" value="%d{ISO8601} [myid:%X{myid}] - %-5level [%thread:%logger{63}@%line] - %msg%n" />
+
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+      <level>${zookeeper.console.threshold}</level>
+    </filter>
+    <encoder>
+      <pattern>${zookeeper.log.pattern}</pattern>
+    </encoder>
+  </appender>
+
+  <appender name="ROLLING" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <file>/logs/zookeeper.log</file>
+    <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+      <fileNamePattern>/logs/zookeeper.%d{yyyy-MM-dd}.%i.log</fileNamePattern>
+      <maxFileSize>64MB</maxFileSize>
+      <maxHistory>7</maxHistory>
+      <totalSizeCap>512MB</totalSizeCap>
+    </rollingPolicy>
+    <encoder>
+      <pattern>${zookeeper.log.pattern}</pattern>
+    </encoder>
+  </appender>
+
+  <!-- Quiet noisy HTTP/metrics-server internals regardless of root level. -->
+  <logger name="org.eclipse.jetty" level="INFO" />
+  <logger name="org.apache.zookeeper.server.NettyServerCnxnFactory" level="INFO" />
+
+  <!-- The kive health scheduler polls the 4lw `srvr` command several times a
+       second; each hit otherwise logs an INFO connection + x509 auth line.
+       Drop those two to WARN so routine probes are silent. -->
+  <logger name="org.apache.zookeeper.server.NettyServerCnxn" level="WARN" />
+  <logger name="org.apache.zookeeper.server.auth.X509AuthenticationProvider" level="WARN" />
+
+  <root level="${zookeeper.root.logger:-INFO}">
+    <appender-ref ref="CONSOLE" />
+    <appender-ref ref="ROLLING" />
+  </root>
+</configuration>

@@ -1,0 +1,88 @@
+{{- /* $M = RAM available to ZooKeeper. maxClientCnxns = clamp(60, 200, $M/32).
+      One worker sets standaloneEnabled. */ -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory" 0) -}}
+{{- $maxCnxns := min 200 (max 60 (div $memMB 32)) -}}
+{{- $workerCount := 0 -}}
+{{- range $ip := split (get "kive/job/[[job_name]]" "workers" 0) "," -}}
+{{- if trim $ip -}}{{- $workerCount = add $workerCount 1 -}}{{- end -}}
+{{- end -}}
+# Rendered per allocation — ZooKeeper ensemble (Patroni DCS, etc.).
+tickTime=2000
+initLimit=10
+syncLimit=5
+dataDir=/data/data
+dataLogDir=/data/logs
+# Snapshots live in ./data/data. Transaction logs live in ./data/logs.
+# ./logs is the operational log.
+secureClientPort={{ get "kive/bucket" "[[job_name]]_port_client" 0 }}
+4lw.commands.whitelist=srvr,stat,mntr,ruok,conf
+maxClientCnxns={{ $maxCnxns }}
+
+# Auto-purge: retain 10 snapshots and purge every 1 hour
+autopurge.snapRetainCount=10
+autopurge.purgeInterval=1
+
+# One allocation can become healthy. Otherwise quorum is required.
+standaloneEnabled={{ if eq $workerCount 1 }}true{{ else }}false{{ end }}
+reconfigEnabled=true
+# reconfig needs WRITE on /zookeeper/config, which only a super user has.
+# hook_replace_node connects with the quorum cert, so make its subject super.
+X509AuthenticationProvider.superUser=CN=[[job_name]]
+# Host networking would otherwise expose unauthenticated AdminServer on :8080.
+admin.enableServer=false
+
+# Quorum TLS (leader election + ZAB) and TLS-only client port.
+serverCnxnFactory=org.apache.zookeeper.server.NettyServerCnxnFactory
+sslQuorum=true
+# Re-read quorum and client keystores when the staged quorum.pem changes.
+sslQuorumReloadCertFiles=true
+client.certReload=true
+leader.closeSocketAsync=true
+learner.closeSocketAsync=true
+# Quorum + client TLS material from the mounted certs folder (./certs → /conf/certs).
+# quorum.pem is the staged cert+key. Trust store is kive's ca-trust.crt.
+ssl.quorum.keyStore.location=/conf/certs/quorum.pem
+ssl.quorum.keyStore.type=PEM
+ssl.quorum.trustStore.location=/conf/certs/ca-trust.crt
+ssl.quorum.trustStore.type=PEM
+ssl.quorum.clientAuth=need
+ssl.quorum.hostnameVerification=true
+ssl.keyStore.location=/conf/certs/quorum.pem
+ssl.keyStore.type=PEM
+ssl.trustStore.location=/conf/certs/ca-trust.crt
+ssl.trustStore.type=PEM
+ssl.clientAuth=need
+ssl.hostnameVerification=true
+# Server-side client hostname checks hit JDK
+# "Endpoint Identification Algorithm HTTPS is not supported on the server side"
+# and break kive's mTLS 4lw health probe. Quorum still verifies peer hostnames.
+ssl.clientHostnameVerification=false
+# Allow TLS 1.2+ so kive CLI hooks on macOS (LibreSSL Python) can speak 4lw.
+ssl.protocol=TLSv1.2
+ssl.enabledProtocols=TLSv1.2,TLSv1.3
+ssl.quorum.protocol=TLSv1.2
+ssl.quorum.enabledProtocols=TLSv1.2,TLSv1.3
+
+# Host networking: bind quorum ports on all local IPs (avoids BindException when
+# the address in server.N is not assigned to an interface on this host).
+quorumListenOnAllIPs=true
+metricsProvider.className=org.apache.zookeeper.metrics.prometheus.PrometheusMetricsProvider
+metricsProvider.httpPort={{ get "kive/bucket" "[[job_name]]_port_metrics" 0 }}
+{{- /* server.N must match ZOO_MY_ID, which is the stable allocation index
+      plus one. The workers list is ordered by worker position, so a removed
+      member would renumber server.N while myid stayed put. */ -}}
+{{- $follower := get "kive/bucket" "[[job_name]]_port_follower" 0 -}}
+{{- $election := get "kive/bucket" "[[job_name]]_port_election" 0 -}}
+{{- $idMap := trim (getOptional "kive/job/[[job_name]]" "allocation_index_by_host" 0) -}}
+{{- if $idMap }}
+{{- range $pair := split $idMap "," }}
+{{- $bits := split $pair "=" }}
+{{- if ge (len $bits) 2 }}
+server.{{ add (int (trim (index $bits 1))) 1 }}={{ trim (index $bits 0) }}:{{ $follower }}:{{ $election }}
+{{- end }}
+{{- end }}
+{{- else }}
+{{- range $index, $ip := split (get "kive/job/[[job_name]]" "workers" 0) "," }}
+server.{{ add $index 1 }}={{ $ip }}:{{ $follower }}:{{ $election }}
+{{- end }}
+{{- end }}

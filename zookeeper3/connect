@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Interactive zkCli on this node's TLS client port (mTLS).
+# Mount at /usr/local/bin/connect.
+
+set -eu
+
+port=$(sed -n 's/^secureClientPort=//p' /conf/zoo.cfg 2>/dev/null | head -1)
+if [ -z "$port" ]; then
+  echo "connect: secureClientPort missing in /conf/zoo.cfg" >&2
+  exit 1
+fi
+for f in /conf/certs/quorum.pem /conf/certs/ca-trust.crt; do
+  if [ ! -f "$f" ]; then
+    echo "connect: missing $f" >&2
+    exit 1
+  fi
+done
+
+export CLIENT_JVMFLAGS="-Dzookeeper.clientCnxnSocket=org.apache.zookeeper.ClientCnxnSocketNetty -Dzookeeper.client.secure=true -Dzookeeper.ssl.keyStore.location=/conf/certs/quorum.pem -Dzookeeper.ssl.keyStore.type=PEM -Dzookeeper.ssl.trustStore.location=/conf/certs/ca-trust.crt -Dzookeeper.ssl.trustStore.type=PEM -Dzookeeper.ssl.hostnameVerification=false"
+
+exec zkCli.sh -server "127.0.0.1:${port}" "$@"

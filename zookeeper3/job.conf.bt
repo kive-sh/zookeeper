@@ -1,0 +1,114 @@
+version("1.3.6")
+min_kive_version("0.12.1")
+description("Apache ZooKeeper ensemble (TLS client + quorum) for Patroni DCS")
+reload_globs("certs/**")
+selectors("[[job_name]]")
+max_concurrent_starts(0)
+max_concurrent_restarts(1)
+min_allocations_count {
+  role("leader", [1, 3, 5])
+}
+resources {
+  memory { min("512 mb"); max("8192 mb"); };
+  cpu { min("1200 mhz"); max("9600 mhz"); };
+  ports {
+    [[job_name]]_port_client { protocol("https"); };
+    [[job_name]]_port_election { };
+    [[job_name]]_port_follower { };
+    [[job_name]]_port_metrics { protocol("http"); };
+  };
+};
+metrics_acl {
+  port("[[job_name]]_port_metrics");
+};
+health_check {
+  timeout_seconds(5);
+  wait { attempts(90); interval_seconds(2); };
+  liveness {
+    unit();
+  };
+  readiness {
+    http {
+      port("[[job_name]]_port_metrics");
+      path("/metrics");
+      expect_status(200);
+    };
+    tcp {
+      port("[[job_name]]_port_client");
+      scheme("tls");
+      client_cert("quorum");
+      send("srvr");
+      expect_re("(?i)Mode: (leader|follower|observer|standalone)\\b");
+    };
+  };
+};
+certs {
+  quorum {
+    pkcs8(true);
+    one(false);
+    subject { common_name("[[job_name]]"); };
+  };
+};
+files {
+  certs { uid(1000); gid(1000); recurse(true); mode("0755"); selinux("container_file_t"); };
+  key { path("certs/quorum.key"); uid(1000); gid(1000); mode("0600"); };
+  pem { path("certs/quorum.pem"); uid(1000); gid(1000); mode("0600"); read(1000); };
+  entrypoint { path("entrypoint.sh"); uid(1000); gid(1000); mode("0755"); selinux("container_file_t"); exec(1000); };
+  aliases { path("aliases.sh"); uid(1000); gid(1000); mode("0644"); selinux("container_file_t"); read(1000); };
+  connect { path("connect"); uid(1000); gid(1000); mode("0755"); selinux("container_file_t"); };
+  cfg { path("zoo.cfg"); uid(1000); gid(1000); mode("0644"); selinux("container_file_t"); read(1000); };
+  logback { path("logback.xml"); uid(1000); gid(1000); mode("0644"); optional(true); selinux("container_file_t"); };
+  data { uid(1000); gid(1000); recurse(true); selinux("container_file_t"); };
+  logs { uid(1000); gid(1000); recurse(true); selinux("container_file_t"); };
+  kube { path("kube.yml"); selinux("container_file_t"); };
+  metrics { path("metrics-acl.sh"); mode("0755"); };
+};
+scrape {
+  metrics {
+    port("[[job_name]]_port_metrics");
+    job("kive:job");
+    prefix("zookeeper_");
+  };
+};
+constraints {
+  workers { count(1, 3, 5); };
+};
+connect {
+  ensemble {
+    title("ZooKeeper ensemble");
+    role("backing");
+    port("[[job_name]]_port_client");
+    endpoint("join");
+    tls("verify-full");
+    client_cert(true);
+    reachable("any");
+    note("Inside the container, run connect for zkCli on 127.0.0.1.");
+    snippets("_connect/client.md");
+  };
+};
+host_profile {
+  sysctl("vm.swappiness", "<=", 1);
+  prefer_sysctl("vm.overcommit_memory", "=", 2);
+};
+kube {
+  description("ZooKeeper");
+  start_sec(180);
+  stop_sec(40);
+  oom_score(200);
+  nofile(65536);
+  nproc(65536);
+  thp(true);
+  auto_update(false);
+};
+hook hook_cluster_status {
+  executed_on("cli")
+}
+hook hook_health_check {
+  executed_on("readiness")
+}
+hook hook_plan_order {
+  executed_on("pre_deploy", "cli")
+}
+hook hook_replace_node {
+  executed_on("cli", "pre_deploy", "post_deploy")
+}

@@ -1,0 +1,152 @@
+{{- /* $M = RAM available to ZooKeeper (kive/job/<job>/memory MB). OS/coroot
+      already excluded. Memory limit = $M.
+      Heap = max(256, min($M/2, 4096)) — 50% of $M, cap 4g for GC pauses.
+      CPU: requests only (no CFS quota).
+      Host paths use .JobPath (job directory). */ -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory" 0) -}}
+{{- $heapMB := max 256 (min (div $memMB 2) 4096) -}}
+{{- $heap := printf "%dm" $heapMB -}}
+{{- if ge $heapMB 1024 -}}{{- $heap = printf "%dg" (div $heapMB 1024) -}}{{- end -}}
+{{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb" 0) -}}
+{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu" 0) -}}
+{{- $cpuShares := max 2 (min 262144 $cpuMHz) -}}
+{{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry" 0) -}}
+{{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
+{{- $image := printf "%s/zookeeper:3.9.5-golden2" $imageRegistry -}}
+{{- $metricsPort := get "kive/bucket" "[[job_name]]_port_metrics" 0 -}}
+{{- /* Optional dedicated txn-log disk. Empty keeps /data/logs on the data volume.
+      The engine only SELinux-labels paths under the job directory, so an
+      external path must be created, chowned to 1000, and labeled
+      container_file_t by the operator before start. */ -}}
+{{- $dataLogHost := trim (getOptional "vars/bucket/job/[[job_name]]" "data_log_dir" 0) -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: [[bucket_id]]-[[job_name]]-pod
+  labels:
+    kive.bucket: "{{ .BucketID }}"
+    kive.job: "{{ .Job }}"
+    kive.allocation: "{{ .AllocationID }}"
+  annotations:
+    io.podman.annotations.init/[[bucket_id]]-[[job_name]]: "true"
+    io.podman.annotations.ulimit: "{{ if .Rootless }}nofile=65536:65536{{ else }}nofile=65536:65536,nproc=65536:65536{{ end }}"
+    io.podman.annotations.pids-limit/[[bucket_id]]-[[job_name]]: "4096"
+spec:
+  # Bind on the host. hostPort+CNI is DNAT'd onto podman1, then dropped by
+  # Docker's FORWARD policy on this worker.
+  hostNetwork: true
+  hostname: "{{ .WorkerIP }}"
+  restartPolicy: Always
+  terminationGracePeriodSeconds: 30
+  containers:
+    - name: [[bucket_id]]-[[job_name]]
+      image: {{ $image }}
+      imagePullPolicy: IfNotPresent
+      command:
+        - /bin/bash
+        - /conf/entrypoint.sh
+      env:
+        - name: ZOO_MY_ID
+          value: "{{ add (int (get (printf "kive/job/[[job_name]]/worker/%s" .WorkerIP) "[[job_name]]_allocation_index" 0)) 1 }}"
+        - name: ZOO_DATA_DIR
+          value: /data/data
+        - name: ZOO_DATA_LOG_DIR
+          value: /data/logs
+        - name: ZOO_LOG_DIR
+          value: /logs
+        - name: ZK_SERVER_HEAP
+          value: "{{ $heapMB }}"
+        # SERVER_JVMFLAGS applies to zkServer only. zkCli keeps CLIENT_JVMFLAGS,
+        # so a hook does not reserve the server heap. ExitOnOutOfMemoryError
+        # restarts a node that is out of heap instead of leaving it in the ensemble.
+        # zkEnv also prepends -Xmx${ZK_SERVER_HEAP}m; the later -Xmx wins.
+        - name: SERVER_JVMFLAGS
+          value: "-Xms{{ $heap }} -Xmx{{ $heap }} -XX:+ExitOnOutOfMemoryError"
+        - name: ZOO_METRICS_PROVIDER_CLASS_NAME
+          value: org.apache.zookeeper.metrics.prometheus.PrometheusMetricsProvider
+        - name: ZOO_4LW_COMMANDS_WHITELIST
+          value: "srvr,stat,mntr,conf,ruok"
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        limits:
+          memory: {{ $memMB }}Mi
+        requests:
+          memory: {{ $minMemMB }}Mi
+          cpu: {{ $cpuShares }}m
+      ports:
+        - name: metrics
+          containerPort: {{ $metricsPort }}
+          protocol: TCP
+      # No kube probe: UBI-minimal image has neither curl nor nc.
+      # kive HTTP readiness + hook_health_check hit /metrics on the host.
+      volumeMounts:
+        - name: entrypoint
+          mountPath: /conf/entrypoint.sh
+          readOnly: true
+        - name: zoocfg
+          mountPath: /conf/zoo.cfg
+          readOnly: true
+        - name: logback
+          mountPath: /conf/logback.xml
+          readOnly: true
+        - name: aliases
+          mountPath: /conf/aliases.sh
+          readOnly: true
+        - name: connect
+          mountPath: /usr/local/bin/connect
+          readOnly: true
+        - name: certs
+          mountPath: /conf/certs
+          readOnly: true
+        - name: data
+          mountPath: /data
+        {{- if ne $dataLogHost "" }}
+        - name: datalog
+          mountPath: /data/logs
+        {{- end }}
+        - name: logs
+          mountPath: /logs
+  volumes:
+    - name: entrypoint
+      hostPath:
+        path: {{ .JobPath }}/entrypoint.sh
+        type: File
+    - name: zoocfg
+      hostPath:
+        path: {{ .JobPath }}/zoo.cfg
+        type: File
+    - name: logback
+      hostPath:
+        path: {{ .JobPath }}/logback.xml
+        type: File
+    - name: aliases
+      hostPath:
+        path: {{ .JobPath }}/aliases.sh
+        type: File
+    - name: connect
+      hostPath:
+        path: {{ .JobPath }}/connect
+        type: File
+    - name: certs
+      hostPath:
+        path: {{ .JobPath }}/certs
+        type: Directory
+    - name: data
+      hostPath:
+        path: {{ .JobPath }}/data
+        type: DirectoryOrCreate
+    {{- if ne $dataLogHost "" }}
+    - name: datalog
+      hostPath:
+        path: {{ $dataLogHost }}
+        type: Directory
+    {{- end }}
+    - name: logs
+      hostPath:
+        path: {{ .JobPath }}/logs
+        type: DirectoryOrCreate
